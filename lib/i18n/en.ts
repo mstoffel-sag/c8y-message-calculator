@@ -14,9 +14,7 @@
 
 export const en = {
   /* ------------------------------------------------------- app chrome */
-  // The page's own title, shown by the shell's `c8y-title` in the Web SDK
-  // build. The standalone build has no header to put it in -- it is the browser
-  // tab there -- so this key belongs to one of the two apps.
+  // The page's own words about itself: the header and the browser tab.
   'app.tagline': 'Estimate message volume, not price',
   'app.product': 'Message Calculator',
   'app.scenarioName': 'Scenario name',
@@ -259,9 +257,8 @@ export const en = {
   'contract.teach.body': 'Add a period wherever the number of machines changes. Each period is quoted at its busiest month.\n\nNew machines register once, in the first month of the period that adds them.',
   'contract.rampStarts': 'Ramp starts',
   'contract.year': 'Year',
-  'contract.retention': 'Data kept, default',
-  'contract.retention.suffix': 'days',
-  'contract.retention.title': 'Default for every measurement type without a rule of its own. Changes storage, not messages.',
+  'contract.retention': 'Hot storage, default',
+  'contract.retention.title': 'How long the operational database keeps every measurement type without a rule of its own. Changes storage, not messages.',
   'contract.col.period': 'Period',
   'contract.col.months': 'Months',
   'contract.periodN': 'Period {index}',
@@ -286,6 +283,10 @@ export const en = {
   'deployment.hyperscaler.cumulocity': 'Cumulocity’s choice',
   'deployment.hyperscaler.aws': 'AWS',
   'deployment.hyperscaler.azure': 'Azure',
+  'deployment.configurator': 'Sales Configurator edition',
+  'deployment.configurator.hint': 'Rows, names and add-ons follow the edition the quote goes into. Quantities stay the same.',
+  'configurator.2026-12': 'Configurator Dec 2026',
+  'configurator.pre-2026-12': 'Configurator before Dec 2026',
   'deployment.yes': 'Yes',
   'deployment.no': 'No',
   'deployment.estimate': 'estimate {value} GiB a month',
@@ -436,6 +437,7 @@ export const en = {
   'storage.stat.perMeasurement.alone': 'one envelope per value: nothing shared',
   'storage.stat.dataHub': 'DataHub extract, period {index} · GiB a month',
   'storage.stat.dataHub.sub': '20–25 % of the same data',
+  'storage.stat.dataHub.subKept': '20–25 % of {months} months of data',
   'storage.odsCell': '**{amount}** goes in the storage line: the period’s fullest month-end, rounded **up** to a whole GiB, which the Configurator multiplies by the months — a fleet holding 150 MiB pays for a GiB every month. On disk it is {note} Override it in the deployment panel if you have other estimates.',
   'storage.bundlingHelps': 'Bytes follow the document, not the reading: a measurement carrying {count} values is stored once, not {count} times. So bundling cuts this figure as well as the message count.',
   'storage.retentionDecides': '**Retention decides the size, not the traffic.** Kept **{kept}**{note} — a rule per type, over the default on the Contract step. Define how long you would like to keep the data in the hot storage layer.',
@@ -549,6 +551,10 @@ export const en = {
   'item.ods.help': 'Storage, in GiB a month: what the database holds at the end of the period’s fullest calendar month, rounded up to a whole GiB — which is how it bills — and multiplied by the months like every other line. Filled in from the storage estimate, and overridable here. The bytes behind it were measured across 7,472 tenants, and the spread either side is wide, so the Storage sheet carries the whole range beside whatever number lands in the cell.',
   'item.streamingAnalytics.help': 'The per-tenant edition. Note the multi-tenant Analytics Builder is already included with a deployment, and EPL Apps come with Dedicated.',
   'item.dataHubStandard.help': 'Yes raises that period’s message rate by the Configurator’s uplift. The message count stays the same; the workbook adds the uplift to the period’s total.',
+  'item.dataHubUplift.help': 'Yes is DataHub 2.0 in this period: twelve months of retention included, every tenant counted once in the DataHub 2.0 row, and the message rate raised by the uplift.',
+  'item.dataHubRetention.help': 'Months kept beyond the included twelve, in steps of twelve; each step raises the message uplift again. Hot storage decides the operational database; DataHub keeps its own copy this long.',
+  'deployment.dataHub.shorter': 'Shorter than period {index}',
+  'deployment.dataHub.shorter.title': 'Cutting retention mid-contract drops the data older than the new window.',
   'item.microserviceCcu.help': 'One CCU is 1 CPU or 4 GiB of RAM depending on which is greater. Example: a microservice with 2 CCUs can have 2 CPUs and 8 GiB of RAM or 1 CPU and 5 GiB of RAM — always rounding up to the next whole 4GB.',
   'item.enterpriseFunctions.help': 'Custom branding, custom domains and the user hierarchy.',
   'item.tenants.help': 'Additional tenants beyond the one the deployment includes. With the Multi-Tenancy add-on a customer can create these themselves.',

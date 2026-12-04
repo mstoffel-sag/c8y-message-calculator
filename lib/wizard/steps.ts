@@ -28,9 +28,9 @@ import type { Key } from '../i18n/index.js';
  * key, and CONCEPT.md numbers the rows of one table. Reordering the wizard is
  * then a change to this array, not a rename across twenty files.
  *
- * It sits in lib/ because two apps render the same wizard -- the standalone
- * build's rail and the Web SDK build's stepper -- and an order that is stated
- * twice is an order that will eventually be stated differently.
+ * It sits in lib/ because the rail, the step pages and the tests all read it,
+ * and an order that is stated twice is an order that will eventually be
+ * stated differently.
  */
 
 export interface StepDef {

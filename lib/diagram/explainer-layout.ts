@@ -2,8 +2,8 @@
  * The explainer's worked example, and the geometry that draws it.
  *
  * The numbers and the arithmetic are here rather than in a component because
- * two apps draw this picture and a test measures it. A layout constant that
- * exists in three places is a layout constant that will disagree with itself;
+ * the app draws this picture and a test measures it. A layout constant that
+ * exists in two places is a layout constant that will disagree with itself;
  * the test asserting that a connector lands inside its envelope has to read the
  * same value the renderer used, or it is asserting nothing.
  *

@@ -52,47 +52,40 @@ storage.
 **Download Excel workbook** carries the same quantities in a Quote sheet laid out like the Sales
 Configurator, with an empty price column: send it to your account team, who price it. It is safe to
 email — it contains no prices. Once priced, it totals each period per month and over the period, as
-the Configurator does, with empty cells for the catalog discount and the DataHub Standard uplift; the
+the Configurator does, with empty cells for the catalog discount and the DataHub uplifts; the
 hyperscaler chosen on the Contract & deployment step is named on it, since it decides the VPN price.
+The Quote sheet follows the **Sales Configurator edition** chosen in the header, December 2026 by
+default; switch it to *before December 2026* to lay a quote out on the earlier price list.
+
+**DataHub 2.0** is set per period in the add-ons table on the Contract & deployment step: *Message
+Uplift* yes or no, and *Extended Data Retention*, the months kept beyond the included 12 (up to 48
+more, in steps of 12). Every tenant in the period counts towards it while it is on. Hot storage, in
+months above the table, decides the operational database; DataHub keeps its own copy.
 
 **Expert mode**, in the header, shows how the figures were reached: the nine Configurator counters
 with copy buttons, the storage breakdown and its range, a diagram of what each machine sends, the
 month-by-month volume, and the exact JSON each device should send.
 
-The page is in **English or German**, with a light and a dark theme, switched in the header. The Web
-SDK build inside a tenant has no language switch: it follows the language in your Cumulocity
-profile.
+The page is in **English or German**, with a light and a dark theme, switched in the header.
 
 ## Deploy it to a Cumulocity tenant
 
-There are two builds of the same tool. Either one, or both, can be hosted in a tenant:
-
-| | Web SDK build | Standalone build |
-|---|---|---|
-| What it is | an application inside the Cumulocity shell — the platform's navigator, header, branding, login and language | a self-contained page that draws its own frame |
-| Opens at | `/apps/message-calculator/` | `/apps/message-calculator-standalone/` |
-| Get the zip | build it: `npm run c8y:build` → `dist-c8y/message-calculator.zip` | download `message-calculator-standalone-<version>.zip` from the [latest release](https://github.com/mstoffel-sag/c8y-message-calculator/releases/latest), or build it: `npm run package` |
+The tool is a self-contained page that draws its own frame, and it can be hosted in a tenant as a web
+application, opening at `/apps/message-calculator-standalone/`. Download
+`message-calculator-standalone-<version>.zip` from the
+[latest release](https://github.com/mstoffel-sag/c8y-message-calculator/releases/latest), or build it
+with `npm run package`.
 
 **Upload in the browser:** Administration → Ecosystem → Applications → **Add application** →
-**Upload web application**, and choose the zip.
-
-**Or from the command line** (Web SDK build), from a checkout of this repository:
-
-```
-export PATH="$HOME/.nvm/versions/node/v22.23.2/bin:$PATH"   # Node 20.19 or newer
-npm install
-npm run c8y:deploy -- -u https://<tenant>.cumulocity.com -U <user>
-```
-
-`c8y:deploy` builds and uploads in one go. To update a deployed app, run it again, or upload the
-new zip over the existing application.
+**Upload web application**, and choose the zip. To update it, upload the new zip over the existing
+application.
 
 What a tenant needs to know:
 
 - **The app calls nothing on the platform.** It needs no roles, no microservice and no
   configuration; Cumulocity's own login is what gates access to it.
-- **Both builds read the same saved scenarios**, so one started in either is there in the other —
-  in the same browser.
+- **Saved scenarios live in the browser**, not in the tenant: one started on a laptop is not there
+  on another machine.
 - **It contains no prices**, which is what makes it safe to host in a customer's tenant or share
   with a prospect.
 

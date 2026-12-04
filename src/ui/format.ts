@@ -2,8 +2,8 @@
  * The formatters, plus the one thing they cannot contain.
  *
  * Every number, duration and month name comes from `lib/format`, shared with
- * the Web SDK app. Copying to the clipboard stays here: it needs a DOM, and the
- * fallback below is specific to how this build is opened.
+ * the workbook. Copying to the clipboard stays here: it needs a DOM, and the
+ * fallback below is specific to how the app is opened.
  */
 
 export * from '../../lib/format/index.js';

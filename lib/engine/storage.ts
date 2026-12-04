@@ -130,6 +130,23 @@ export const DATAHUB_SHARE_HIGH = 0.25;
  */
 export const DEFAULT_RETENTION_DAYS = 30;
 
+/**
+ * Retention in months, for the Contract step, and back to the days the walk uses.
+ *
+ * A month here is a twelfth of a year, so twelve months is 365 days and one is
+ * 30: retention rules are typed in days, and what a salesperson says is "keep
+ * three months". The round trip is not exact for an arbitrary day count, which
+ * is why the days stay the stored value and the months are only how they are
+ * shown and typed.
+ */
+export function retentionMonthsFromDays(days: number): number {
+  return Math.max(1, Math.round((days * 12) / 365));
+}
+
+export function retentionDaysFromMonths(months: number): number {
+  return Math.round((Math.max(months, 0) * 365) / 12);
+}
+
 export const BYTES_PER_GIB = 1024 ** 3;
 
 
@@ -251,10 +268,15 @@ function spanOf(...sets: number[][]): { longest: number; shortest: number } | un
  *
  * @param defaultRetentionDays the tenant default, for types with no rule of
  *   their own. Individual windows arrive on the months themselves.
+ * @param dataHubRetentionDays DataHub 2.0's window for a month, or nothing
+ *   where DataHub is off in it. Per month because it is asked per period; each
+ *   month walks back through its own period's window, so a retention cut in a
+ *   later period shows as the copy shrinking there.
  */
 export function storageByMonth(
   months: MonthResult[],
   defaultRetentionDays = DEFAULT_RETENTION_DAYS,
+  dataHubRetentionDays?: (monthIndex: number) => number | undefined,
 ): StorageMonth[] {
   const fallback = Math.max(defaultRetentionDays, 0);
 
@@ -317,6 +339,27 @@ export function storageByMonth(
     };
     const quotedBytes = bytesAt('mid');
 
+    /**
+     * DataHub 2.0 keeps a copy of everything written, for its own window and
+     * not the hot one: hot storage ages a type out after its rule, DataHub
+     * holds it for the months it was bought for. So with DataHub on, every
+     * stream is walked back through that one window, whatever each type's hot
+     * rule says, and every registered device is in it. Without DataHub the
+     * figure stays what it was -- the share of what MongoDB holds -- because
+     * that is what an offload of today's data would be.
+     */
+    const dataHubWindow = dataHubRetentionDays?.(i);
+    const dataHubBytesAt = (end: 'low' | 'high') => {
+      if (dataHubWindow === undefined) return bytesAt(end);
+      let bytes = 0;
+      for (const kind of STORAGE_KINDS) {
+        const stream = byKind.get(kind)!;
+        const written = (j: number) => stream.windows.reduce((sum, w) => sum + stream.valuesIn(j, w), 0);
+        bytes += walkBack(months, i, dataHubWindow, written).retained * bytesFor(kind, end);
+      }
+      return bytes + permanentBy[i]! * bytesFor('event', end);
+    };
+
     const measurements = month.counters.measurementsCreated;
 
     return {
@@ -341,8 +384,8 @@ export function storageByMonth(
       // A fleet holding 150 MiB is billed one unit, not 0.15, and twelve months
       // of it is twelve units rather than 1.8 (CTC Metrics Dashboard).
       unitsGiB: Math.ceil(quotedBytes / BYTES_PER_GIB),
-      dataHubLowGiB: (bytesAt('low') / BYTES_PER_GIB) * DATAHUB_SHARE_LOW,
-      dataHubHighGiB: (bytesAt('high') / BYTES_PER_GIB) * DATAHUB_SHARE_HIGH,
+      dataHubLowGiB: (dataHubBytesAt('low') / BYTES_PER_GIB) * DATAHUB_SHARE_LOW,
+      dataHubHighGiB: (dataHubBytesAt('high') / BYTES_PER_GIB) * DATAHUB_SHARE_HIGH,
       valuesPerMeasurement: measurements > 0 ? month.storedValues / measurements : 0,
     };
   });

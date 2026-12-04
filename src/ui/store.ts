@@ -1,12 +1,11 @@
 /**
- * The preact app's scenario store: the edits, plus where this build keeps one.
+ * The app's scenario store: the edits, plus where the app keeps one.
  *
  * Every immutable operation lives in `lib/scenario/edits.ts` and is re-exported
  * here, so the fifty call sites in `src/ui` keep importing `./store.js` and the
- * Web SDK app in `src/c8y` reads the same functions out of `lib/` without
- * reaching into another app's folder.
+ * tests can reach the same functions in `lib/`.
  *
- * What stays here is the half that is genuinely this build's own: a scenario in
+ * What stays here is the half that is genuinely the app's own: a scenario in
  * `localStorage`, under a key scoped to this app.
  */
 

@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
-  LINE_ITEMS,
+  CONFIGURATORS,
   computeScenario,
   periodQuotes,
   workbookFileName,
@@ -26,6 +26,16 @@ import { normalise, setHyperscaler } from '../lib/scenario/edits.js';
 import { buildXlsx, colName, type Sheet } from '../lib/xlsx/writer.js';
 import { crc32, makeZip, utf8 } from '../lib/xlsx/zip.js';
 import { blankScenario, conceptSection9Scenario, presetByKey } from '../lib/presets/index.js';
+
+/**
+ * The concept scenario on the Configurator edition used before December 2026.
+ * The cell addresses pinned below were read off that edition's sheet, and it
+ * stays exactly as it was; December 2026 has its own tests further down.
+ */
+function oldEdition(): Scenario {
+  const base = conceptSection9Scenario();
+  return { ...base, settings: { ...base.settings, configurator: 'pre-2026-12' } };
+}
 
 function sheetsFor(scenario = conceptSection9Scenario()) {
   return workbookSheets(scenario, computeScenario(scenario));
@@ -321,12 +331,20 @@ describe('the workbook content', () => {
 });
 
 describe('no prices, anywhere', () => {
-  test('not a currency symbol, rate or price word in the whole workbook', () => {
-    const scenario = { ...conceptSection9Scenario() };
+  for (const configurator of ['2026-12', 'pre-2026-12'] as const)
+  test(`not a currency symbol, rate or price word in the whole workbook (${configurator})`, () => {
+    const base = conceptSection9Scenario();
+    const scenario: Scenario = {
+      ...base,
+      settings: { ...base.settings, configurator },
+    };
     scenario.machineTypes = [presetByKey('hvac')!, presetByKey('gateway')!];
     scenario.periods = scenario.periods.map((p) => ({
       ...p,
-      commercial: { sharedCloud: 1, dedicatedProd: 2, tenants: 5, dataHubStandard: true, ods: 40 },
+      commercial: {
+        sharedCloud: 1, dedicatedProd: 2, tenants: 5, dataHubStandard: true, ods: 40,
+        dataHubUplift: true, dataHubRetention: 24,
+      },
     }));
 
     const text = allValues(scenario)
@@ -346,8 +364,8 @@ describe('no prices, anywhere', () => {
         assert.equal(cell.formula, undefined, 'a price cell must be typed, not computed');
       }
     }
-    // The DataHub uplift percentage is commercial information.
-    assert.doesNotMatch(text, /1\.33|33 ?%/);
+    // The DataHub uplift percentages are commercial information.
+    assert.doesNotMatch(text, /1\.33|33 ?%|\+ ?5 ?%/);
     // Nor the Configurator's minimum-commitment thresholds.
     assert.doesNotMatch(text, /160,?000|60,?000/);
 
@@ -432,7 +450,7 @@ describe('the bytes are a real archive', () => {
 });
 
 describe('the Quote sheet', () => {
-  const quote = () => sheet('Quote');
+  const quote = () => sheet('Quote', oldEdition());
   const cell = (r: number, c: number) =>
     quote().rows.find((row) => row.row === r)?.cells.find((x) => x.col === c);
 
@@ -514,7 +532,7 @@ describe('the Quote sheet', () => {
   });
 
   test('five periods widen the sheet instead of lengthening it', () => {
-    const base = conceptSection9Scenario();
+    const base = oldEdition();
     const scenario = {
       ...base,
       periods: [1, 2, 3, 4, 5].map((i) => ({
@@ -590,7 +608,8 @@ describe('the Quote sheet', () => {
     const views = xml.match(/<sheetView [^>]*>/g) ?? [];
     assert.equal(views.length, sheetsFor().length, 'one view per sheet');
     for (const view of views) assert.match(view, /zoomScale="140" zoomScaleNormal="140"/);
-    assert.match(xml, /zoomScaleNormal="140"><pane ySplit="13"/);
+    // Row 14 in December 2026, where DataHub 2.0's second uplift input sits above it.
+    assert.match(xml, /zoomScaleNormal="140"><pane ySplit="14"/);
   });
 
   test('formulas recalculate on open, since no total is cached non-zero', () => {
@@ -680,10 +699,11 @@ describe('the Quote sheet, priced', () => {
   const MESSAGE_PRICE = 2;
   const DISCOUNT = 0.1;
   const UPLIFT = 0.5;
-  const unitPrice = (key: string) => 10 + LINE_ITEMS.findIndex((i) => i.key === key);
+  const ITEMS = CONFIGURATORS['pre-2026-12'].items;
+  const unitPrice = (key: string) => 10 + ITEMS.findIndex((i) => i.key === key);
 
   function threePeriods(): Scenario {
-    const base = conceptSection9Scenario();
+    const base = oldEdition();
     const id = base.machineTypes[0]!.id;
     return {
       ...base,
@@ -705,7 +725,7 @@ describe('the Quote sheet, priced', () => {
       const label = row.cells.find((c) => c.col === 3)?.value;
       const priceCell = row.cells.find((c) => c.style === 'priceInput');
       if (!priceCell) continue;
-      const item = LINE_ITEMS.find((i) => i.label === label)!;
+      const item = ITEMS.find((i) => i.label === label)!;
       inputs[`${colName(priceCell.col)}${row.row}`] = item.key === 'messages' ? MESSAGE_PRICE : unitPrice(item.key);
     }
     return inputs;
@@ -717,7 +737,7 @@ describe('the Quote sheet, priced', () => {
   test('one period, worked by hand', () => {
     // 460 blocks of messages at 2, raised by half for DataHub: 1,380 a month.
     // Shared cloud 1 and storage 5 GiB at their prices, less 10 %. Times 12.
-    const scenario = conceptSection9Scenario();
+    const scenario = oldEdition();
     scenario.periods[0]!.commercial = { sharedCloud: 1, dataHubStandard: true };
     const sheet = workbookSheets(scenario, computeScenario(scenario))[0]!;
     const value = priced(sheet, inputsFor(sheet));
@@ -741,7 +761,7 @@ describe('the Quote sheet, priced', () => {
     const configurator = scenario.periods.map((period, i) => {
       const quote = quotes[i]!;
       const rate = MESSAGE_PRICE * (period.commercial.dataHubStandard === true ? 1 + UPLIFT : 1);
-      const lines = LINE_ITEMS.filter((item) => item.source === 'asked' || item.source === 'estimated')
+      const lines = ITEMS.filter((item) => item.source === 'asked' || item.source === 'estimated')
         .reduce((sum, item) => {
           const quantity = item.key === 'ods'
             ? quote.storageGiBPerMonth
@@ -765,7 +785,7 @@ describe('the Quote sheet, priced', () => {
   });
 
   test('without DataHub the uplift cell changes nothing', () => {
-    const scenario = conceptSection9Scenario();
+    const scenario = oldEdition();
     const sheet = workbookSheets(scenario, computeScenario(scenario))[0]!;
     const inputs = inputsFor(sheet);
     const withUplift = priced(sheet, inputs)('H9');
@@ -787,12 +807,15 @@ describe('the Quote sheet, priced', () => {
 });
 
 describe('the hyperscaler', () => {
+  // Row 8 in the earlier edition; DataHub 2.0's second uplift input moves it to 9.
   const hyperscalerCell = (scenario: Scenario) =>
     workbookSheets(scenario, computeScenario(scenario))[0]!
-      .rows.find((r) => r.row === 8)!.cells.find((c) => c.col === 4)?.value;
+      .rows.find((r) => r.row === (scenario.settings.configurator === 'pre-2026-12' ? 8 : 9))!
+      .cells.find((c) => c.col === 4)?.value;
 
   test('the Quote sheet names it in the Configurator\'s words', () => {
-    const scenario = conceptSection9Scenario();
+    assert.equal(hyperscalerCell(conceptSection9Scenario()), 'Cumulocity Chosen', 'December 2026');
+    const scenario = oldEdition();
     assert.equal(hyperscalerCell(scenario), 'Cumulocity Chosen', 'the Configurator\'s default');
     assert.equal(hyperscalerCell(setHyperscaler(scenario, 'azure')), 'Azure');
     assert.equal(hyperscalerCell(setHyperscaler(scenario, 'aws')), 'AWS');
@@ -803,5 +826,91 @@ describe('the hyperscaler', () => {
     assert.equal(normalise(JSON.parse(JSON.stringify(azure))).settings.hyperscaler, 'azure');
     const junk = { ...azure, settings: { ...azure.settings, hyperscaler: 'gcp' } };
     assert.equal(normalise(junk).settings.hyperscaler, undefined);
+  });
+});
+
+/* ------------------------------------------------ December 2026, DataHub 2.0 */
+
+describe('the Quote sheet, December 2026', () => {
+  // Test prices, made up, as above. None of them is a real one.
+  const MESSAGE_PRICE = 2;
+  const DISCOUNT = 0.1;
+  const UPLIFT = 0.5;
+  const PER_YEAR = 0.1;
+  const ITEMS = CONFIGURATORS['2026-12'].items;
+  const unitPrice = (key: string) => 10 + ITEMS.findIndex((i) => i.key === key);
+
+  function withDataHub(retentionMonths: number, enabled = true): Scenario {
+    const base = conceptSection9Scenario();
+    return {
+      ...base,
+      periods: [{
+        ...base.periods[0]!,
+        commercial: { sharedCloud: 2, tenants: 1, dataHubUplift: enabled, dataHubRetention: retentionMonths - 12 },
+      }],
+    };
+  }
+
+  function inputsFor(sheet: Sheet): Record<string, number> {
+    const inputs: Record<string, number> = { D6: DISCOUNT, D7: UPLIFT, D8: PER_YEAR };
+    for (const row of sheet.rows) {
+      const label = row.cells.find((c) => c.col === 3)?.value;
+      const priceCell = row.cells.find((c) => c.style === 'priceInput');
+      if (!priceCell) continue;
+      const item = ITEMS.find((i) => i.label === label)!;
+      inputs[`${colName(priceCell.col)}${row.row}`] = item.key === 'messages' ? MESSAGE_PRICE : unitPrice(item.key);
+    }
+    return inputs;
+  }
+
+  const rowLabelled = (sheet: Sheet, label: string) =>
+    sheet.rows.find((r) => r.cells.some((c) => c.col === 3 && c.value === label))!;
+  const periodValue = (sheet: Sheet, label: string) =>
+    rowLabelled(sheet, label).cells.find((c) => c.col === 4)?.value;
+
+  test('the three DataHub 2.0 rows follow the period\'s answer', () => {
+    const sheet = workbookSheets(withDataHub(36), computeScenario(withDataHub(36)))[0]!;
+    assert.equal(periodValue(sheet, 'DataHub 2.0 (12 months Data Retention included)'), 3, 'every tenant');
+    assert.equal(periodValue(sheet, 'DataHub 2.0 - Message Uplift'), 'Yes');
+    assert.equal(periodValue(sheet, 'DataHub 2.0 - Extended Data Retention (Months)'), 24);
+
+    const off = withDataHub(36, false);
+    const quiet = workbookSheets(off, computeScenario(off))[0]!;
+    assert.equal(periodValue(quiet, 'DataHub 2.0 (12 months Data Retention included)'), 0);
+    assert.equal(periodValue(quiet, 'DataHub 2.0 - Message Uplift'), 'No');
+    assert.equal(periodValue(quiet, 'DataHub 2.0 - Extended Data Retention (Months)'), 0);
+  });
+
+  test('both uplift cells ship empty, and DataHub 1.0 is not on the sheet', () => {
+    const sheet = workbookSheets(withDataHub(24), computeScenario(withDataHub(24)))[0]!;
+    for (const r of [7, 8]) {
+      const input = sheet.rows.find((row) => row.row === r)!.cells.find((c) => c.col === 4)!;
+      assert.equal(input.style, 'percentInput');
+      assert.equal(input.value, null);
+    }
+    const labels = sheet.rows.flatMap((r) => r.cells).map((c) => String(c.value ?? ''));
+    assert.ok(!labels.some((l) => l.startsWith('DataHub - ')), 'no DataHub Standard, Queried Data or Dedicated');
+  });
+
+  test('worked by hand: the extra-year uplift adds to the base one, and the base fee is per tenant', () => {
+    const scenario = withDataHub(36);
+    const sheet = workbookSheets(scenario, computeScenario(scenario))[0]!;
+    const value = priced(sheet, inputsFor(sheet));
+    // 460 blocks at 2, raised by 0.5 + two further years at 0.1 each -- added,
+    // not compounded. Then public cloud 2, tenants 1, DataHub 2.0 for all 3,
+    // storage 5 GiB, each at its price less 10 %.
+    const rate = MESSAGE_PRICE * (1 + UPLIFT + 2 * PER_YEAR);
+    const lines = (2 * unitPrice('sharedCloud') + 1 * unitPrice('tenants') + 3 * unitPrice('dataHub') + 5 * unitPrice('ods')) * 0.9;
+    const monthly = 460 * rate + lines;
+
+    assert.ok(Math.abs(Number(value(`D${rowLabelled(sheet, 'Total per month').row}`)) - monthly) < 1e-9);
+    assert.ok(Math.abs(Number(value('H10')) - monthly * 12) < 1e-9, 'the commitment, one row lower than before');
+  });
+
+  test('with DataHub off neither uplift cell changes the commitment', () => {
+    const scenario = withDataHub(60, false);
+    const sheet = workbookSheets(scenario, computeScenario(scenario))[0]!;
+    const inputs = inputsFor(sheet);
+    assert.equal(priced(sheet, inputs)('H10'), priced(sheet, { ...inputs, D7: 0, D8: 0 })('H10'));
   });
 });

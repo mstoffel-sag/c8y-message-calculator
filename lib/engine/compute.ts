@@ -32,9 +32,11 @@ import { lintScenario } from './lint.js';
 import {
   DEFAULT_RETENTION_DAYS,
   peakStorageMonth,
+  retentionDaysFromMonths,
   storageByMonth,
   storagePerPeriod,
 } from './storage.js';
+import { dataHubOf } from './configurator.js';
 import { commandsInMonth } from './cadence.js';
 
 /** A bundle plus the metrics that actually belong to it. */
@@ -422,10 +424,10 @@ export function computeScenario(scenario: Scenario): ScenarioResult {
   // month closes is what the months before it left inside the retention
   // windows, and the quantity billed is those month-end figures added up. So it
   // is derived here, once, rather than per consumer.
-  const storage = storageByMonth(
-    months,
-    scenario.settings.retentionDays,
-  );
+  const storage = storageByMonth(months, scenario.settings.retentionDays, (i) => {
+    const dataHub = dataHubOf(scenario.periods.find((p) => p.index === months[i]!.periodIndex));
+    return dataHub.enabled ? retentionDaysFromMonths(dataHub.retentionMonths) : undefined;
+  });
   return {
     scenarioName: scenario.name,
     periods,

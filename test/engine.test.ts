@@ -913,8 +913,8 @@ describe('a measurement type is named, and the name it is given is the real one'
 })
 
 describe('lib/ imports nothing but itself', () => {
-  // CONCEPT.md section 8 rests on this: the engine is meant to move to an
-  // Angular + @c8y/ngx-components app unchanged, and only src/ui gets rewritten.
+  // CONCEPT.md section 8 rests on this: the engine moved into an Angular +
+  // @c8y/ngx-components app once unchanged, and should be able to again.
   // That is only true for as long as nothing framework-shaped leaks in, which is
   // a one-line mistake to make and invisible until the port. So it is checked.
   // The suite runs compiled, out of dist-test/, so the repo root is found by
@@ -966,8 +966,8 @@ describe('lib/ imports nothing but itself', () => {
   });
 
   test('nothing reaches for a DOM, a framework or a runtime', () => {
-    // The engine has to run in Node for the tests, in a preact app today and in
-    // an Angular app later, so it can assume none of them.
+    // The engine has to run in Node for the tests and in a preact app today, and
+    // in whatever a port brings tomorrow, so it can assume none of them.
     const banned: Array<[RegExp, string]> = [
       // The dot has to touch a property name. "the retention window. So ..." in
       // a comment is prose, and a guard that flags English gets worked around
@@ -1652,5 +1652,52 @@ describe('retention is a rule per measurement type', () => {
       31,
       'one transition a day for 31 days, kept for a year',
     );
+  });
+});
+
+describe('hot storage in months, and DataHub 2.0 over its own window', () => {
+  test('a month is a twelfth of a year, and the default 30 days reads as one', async () => {
+    const { retentionDaysFromMonths, retentionMonthsFromDays } = await import('../lib/engine/index.js');
+    assert.equal(retentionDaysFromMonths(12), 365);
+    assert.equal(retentionDaysFromMonths(1), 30);
+    assert.equal(retentionMonthsFromDays(30), 1);
+    assert.equal(retentionMonthsFromDays(365), 12);
+    assert.equal(retentionMonthsFromDays(3), 1, 'never shown as zero');
+  });
+
+  test('DataHub keeps everything for its months, whatever hot storage keeps', async () => {
+    const { computeScenario } = await import('../lib/engine/index.js');
+    const { conceptSection9Scenario } = await import('../lib/presets/index.js');
+    const base = conceptSection9Scenario();
+    const twoYears = { ...base, periods: [{ ...base.periods[0]!, months: 24 }] };
+    const off = computeScenario(twoYears).storage;
+    const on = (months: number) =>
+      computeScenario({
+        ...twoYears,
+        periods: [{ ...twoYears.periods[0]!, commercial: { dataHubUplift: true, dataHubRetention: months - 12 } }],
+      }).storage;
+
+    const last = off.length - 1;
+    // Hot storage does not move: DataHub is a copy, not a replacement.
+    assert.equal(on(12)[last]!.quotedGiB, off[last]!.quotedGiB);
+    // Twelve months of everything is far more than a month of hot data...
+    assert.ok(on(12)[last]!.dataHubHighGiB > 5 * off[last]!.dataHubHighGiB);
+    // ...and twenty-four is more again, once the fleet has run that long.
+    assert.ok(on(24)[last]!.dataHubHighGiB > on(12)[last]!.dataHubHighGiB);
+    // In the first month there is only one month to keep, whatever the window.
+    assert.ok(Math.abs(on(12)[0]!.dataHubLowGiB - on(24)[0]!.dataHubLowGiB) < 1e-9);
+  });
+
+  test('DataHub switched on in a later period counts only from that period', async () => {
+    const { computeScenario } = await import('../lib/engine/index.js');
+    const { conceptSection9Scenario } = await import('../lib/presets/index.js');
+    const base = conceptSection9Scenario();
+    const p1 = { ...base.periods[0]!, index: 1, months: 12, commercial: {} };
+    const p2 = { ...base.periods[0]!, index: 2, months: 12, commercial: { dataHubUplift: true } };
+    const later = computeScenario({ ...base, periods: [p1, p2] }).storage;
+    const never = computeScenario({ ...base, periods: [p1, { ...p2, commercial: {} }] }).storage;
+    // Period 1 reads as before; period 2 keeps a year of everything.
+    assert.equal(later[11]!.dataHubHighGiB, never[11]!.dataHubHighGiB);
+    assert.ok(later[23]!.dataHubHighGiB > 5 * never[23]!.dataHubHighGiB);
   });
 });

@@ -13,18 +13,29 @@
  */
 
 import {
-  ASKED_LINE_ITEMS,
+  DEFAULT_RETENTION_DAYS,
   HYPERSCALERS,
   HYPERSCALER_KEY,
+  askedLineItemsOf,
+  dataHubOf,
+  layoutOf,
+  retentionDaysFromMonths,
+  retentionMonthsFromDays,
   storageForPeriod,
   type Hyperscaler,
   type LineItem,
   type Scenario,
   type ScenarioResult,
 } from '../../../lib/engine/index.js';
-import { commercialBool, commercialNumber, copyCommercialAcross, setCommercial, setHyperscaler } from '../store.js';
-import { Teach } from '../parts.js';
-import { Prose, Rich, useT } from '../i18n.js';
+import {
+  commercialBool,
+  commercialNumber,
+  copyCommercialAcross,
+  setCommercial,
+  setHyperscaler,
+} from '../store.js';
+import { Num, Teach } from '../parts.js';
+import { Prose, useT } from '../i18n.js';
 
 interface Props {
   scenario: Scenario;
@@ -38,6 +49,8 @@ const GROUPS = ['Deployment', 'Core Metrics', 'Add-Ons', 'Support'] as const;
 
 export function Deployment({ scenario, onChange, result }: Props & { result: ScenarioResult }) {
   const t = useT();
+  const layout = layoutOf(scenario);
+  const asked = askedLineItemsOf(scenario);
   return (
     <section class="panel sub">
       <header>
@@ -69,6 +82,8 @@ export function Deployment({ scenario, onChange, result }: Props & { result: Sce
           <span class="hint" style="margin:0 0 8px">{t('deployment.hyperscaler.hint')}</span>
         </div>
 
+        <Retention scenario={scenario} onChange={onChange} />
+
         <div class="scroll">
           <table>
             <thead>
@@ -84,7 +99,7 @@ export function Deployment({ scenario, onChange, result }: Props & { result: Sce
             </thead>
             <tbody>
               {GROUPS.map((group) => {
-                const items = ASKED_LINE_ITEMS.filter((i) => i.group === group);
+                const items = asked.filter((i) => i.group === group);
                 if (items.length === 0) return null;
                 return (
                   <>
@@ -120,6 +135,52 @@ export function Deployment({ scenario, onChange, result }: Props & { result: Sce
 
       </div>
     </section>
+  );
+}
+
+/**
+ * The earlier period, if any, that kept DataHub data longer than this one does.
+ *
+ * Allowed -- it is a quote, and a customer may mean it -- but cutting retention
+ * mid-contract drops the data older than the new window, which is rarely what
+ * was meant, so the cell says so.
+ */
+function shorterThanBefore(scenario: Scenario, period: number): number | undefined {
+  const here = dataHubOf(scenario.periods.find((p) => p.index === period));
+  if (!here.enabled) return undefined;
+  return scenario.periods
+    .filter((p) => p.index < period)
+    .find((p) => {
+      const before = dataHubOf(p);
+      return before.enabled && before.retentionMonths > here.retentionMonths;
+    })?.index;
+}
+
+/**
+ * Hot storage: how long the operational database keeps every measurement type
+ * without a rule of its own. A setting of the tenant rather than a line of the
+ * quote, so it sits above the table; its effect reaches the quote through the
+ * Operational Data Store row. Asked in months and stored as days, which is what
+ * a retention rule is and what the storage walk reads, so a scenario with 45
+ * days from before keeps its 45 until somebody changes the field.
+ */
+function Retention({ scenario, onChange }: Props) {
+  const t = useT();
+  const hot = retentionMonthsFromDays(scenario.settings.retentionDays ?? DEFAULT_RETENTION_DAYS);
+  return (
+    <div class="row" style="margin-bottom:14px">
+      <Num
+        label={t('contract.retention')}
+        title={t('contract.retention.title')}
+        width="190px"
+        min={1}
+        value={hot}
+        suffix={t.plural('unit.month', hot)}
+        onChange={(months) =>
+          onChange({ ...scenario, settings: { ...scenario.settings, retentionDays: retentionDaysFromMonths(months) } })
+        }
+      />
+    </div>
   );
 }
 
@@ -169,7 +230,12 @@ function Quantity({
   item, scenario, onChange, result, period,
 }: RowProps & { period: number }) {
   const t = useT();
-  const stated = commercialNumber(scenario.periods.find((p) => p.index === period)!, item.key);
+  const here = scenario.periods.find((p) => p.index === period)!;
+  const stated = commercialNumber(here, item.key);
+  // A line under a yes/no that says no in this period counts as nothing; the
+  // value stays, greyed, so switching back on restores it.
+  const off = item.requires !== undefined && here.commercial[item.requires] !== true;
+  const shorter = item.key === 'dataHubRetention' && !off ? shorterThanBefore(scenario, period) : undefined;
   // GiB a month: the period's fullest month-end, rounded up, which the
   // Configurator multiplies by the months (storage.ts).
   const storage = item.source === 'estimated' ? storageForPeriod(result.storage, period) : undefined;
@@ -180,7 +246,9 @@ function Quantity({
       <input
         type="number"
         min={0}
-        step="any"
+        max={item.max}
+        step={item.step ?? 'any'}
+        disabled={off}
         value={estimate !== undefined && stated === 0 ? '' : stated}
         placeholder={estimate !== undefined ? String(estimate) : undefined}
         onInput={(e) =>
@@ -189,11 +257,16 @@ function Quantity({
               scenario,
               period,
               item.key,
-              Math.max(0, Number((e.target as HTMLInputElement).value) || 0),
+              Math.min(item.max ?? Infinity, Math.max(0, Number((e.target as HTMLInputElement).value) || 0)),
             ),
           )
         }
       />
+      {shorter !== undefined && (
+        <div class="hint" style="margin:3px 0 0;text-align:right;color:var(--warn)" title={t('deployment.dataHub.shorter.title')}>
+          {t('deployment.dataHub.shorter', { index: shorter })}
+        </div>
+      )}
       {estimate !== undefined && storage !== undefined && (
         <div class="hint" style="margin:3px 0 0;text-align:right">
           {stated > 0

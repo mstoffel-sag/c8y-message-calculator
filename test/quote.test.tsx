@@ -148,28 +148,29 @@ describe('the quote, worked by hand', () => {
 describe('deployment and add-ons beside the quote', () => {
   test('only the lines somebody stated, per period, exactly as stated', () => {
     const scenario = ramp();
-    scenario.periods[0]!.commercial = { sharedCloud: 1, tenants: 3, ods: 7 };
-    scenario.periods[1]!.commercial = { sharedCloud: 1, dataHubStandard: true, microserviceCcu: 2 };
+    scenario.periods[0]!.commercial = { sharedCloud: 1, tenants: 3, ods: 7, dataHubUplift: true };
+    scenario.periods[1]!.commercial = { sharedCloud: 1, microserviceCcu: 2, dataHubUplift: true };
     const lines = statedLines(scenario);
 
     assert.deepEqual(
       lines.map((l) => l.item.key),
-      ['sharedCloud', 'dataHubStandard', 'microserviceCcu', 'tenants'],
-      'Configurator order; storage belongs to the quote, not to the add-ons',
+      ['sharedCloud', 'dataHub', 'dataHubUplift', 'microserviceCcu', 'tenants'],
+      'Configurator order; storage belongs to the quote, and twelve months extend nothing',
     );
     const value = (key: string, index: number) =>
       lines.find((l) => l.item.key === key)!.values.find((v) => v.index === index)!.value;
     assert.equal(value('tenants', 1), 3);
     assert.equal(value('tenants', 2), 0, 'a period that states nothing reads zero');
-    assert.equal(value('dataHubStandard', 1), false);
-    assert.equal(value('dataHubStandard', 2), true);
+    assert.equal(value('dataHub', 1), 4, 'every tenant while DataHub 2.0 is on');
+    assert.equal(value('dataHub', 2), 1);
+    assert.equal(value('dataHubUplift', 2), true);
 
     const html = render(h(Quote, { scenario, result: computeScenario(scenario) }));
     assert.match(html, /Deployment &amp; add-ons|Deployment & add-ons/);
-    assert.match(html, /Public\/Shared Cloud/);
+    assert.match(html, /Tenant on Public Shared Cloud/);
     assert.match(html, /Microservice Hosting<div[^>]*>per CCU \(1c-4g\)</);
     assert.match(html, />Yes</);
-    assert.doesNotMatch(html, /VPN Services|Gold \(Public Cloud Upgrade\)/, 'lines at zero stay out');
+    assert.doesNotMatch(html, /VPN Services|Premium \(Standard Dedicated/, 'lines at zero stay out');
     assert.doesNotMatch(html, /Operational Data Store/);
     assert.doesNotMatch(html, /€|EUR|USD|\$\d/, 'quantities, never prices');
   });

@@ -8,10 +8,16 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ASKED_LINE_ITEMS,
-  LINE_ITEMS,
-  PERIOD_ROW_STRIDE,
+  CONFIGURATORS,
+  CONFIGURATOR_VERSIONS,
+  DEFAULT_CONFIGURATOR,
   applyProposal,
+  askedLineItemsOf,
+  dataHubOf,
+  dataHubTenants,
+  layoutOf,
+  lineItemsOf,
+  lineValue,
   autoAssign,
   cellFor,
   computeMachineTypeMonth,
@@ -30,6 +36,7 @@ import {
   proposeBundles,
   resolveBundles,
   type MachineType,
+  type Period,
   type Scenario,
   machineTypeSummary,
   REFERENCE_DAYS,
@@ -226,57 +233,152 @@ describe('bundle proposal', () => {
 });
 
 describe('Configurator cells', () => {
-  test('period blocks are 30 rows apart', () => {
-    assert.equal(PERIOD_ROW_STRIDE, 30);
-    assert.equal(cellFor(28, 1), 'D28', 'Measurements Created, period 1');
-    assert.equal(cellFor(28, 2), 'D58');
-    assert.equal(cellFor(23, 1), 'D23', 'Public/Shared Cloud');
-    assert.equal(cellFor(23, 5), 'D143');
-    assert.equal(periodMonthsCell(1), 'D21');
-    assert.equal(periodMonthsCell(3), 'D81');
+  const OLD = CONFIGURATORS['pre-2026-12'];
+  const DEC = CONFIGURATORS['2026-12'];
+
+  test('period blocks are 30 rows apart before December 2026, 34 after', () => {
+    assert.equal(OLD.periodRowStride, 30);
+    assert.equal(cellFor(OLD, 28, 1), 'D28', 'Measurements Created, period 1');
+    assert.equal(cellFor(OLD, 28, 2), 'D58');
+    assert.equal(cellFor(OLD, 23, 5), 'D143');
+    assert.equal(periodMonthsCell(OLD, 3), 'D81');
+
+    // Read off the December 2026 sheet: period 2 opens at row 55, period 5 at 157.
+    assert.equal(DEC.periodRowStride, 34);
+    assert.equal(periodMonthsCell(DEC, 2), 'D55');
+    assert.equal(periodMonthsCell(DEC, 5), 'D157');
+    assert.equal(cellFor(DEC, 40, 2), 'D74', 'DataHub 2.0, period 2');
   });
 
-  test('every line item has a distinct row', () => {
-    const rows = LINE_ITEMS.map((i) => i.baseRow);
-    assert.equal(new Set(rows).size, rows.length);
-    assert.deepEqual([...rows].sort((a, b) => a - b), rows, 'declared in workbook order');
+  test('a scenario without an edition is laid out for December 2026', () => {
+    assert.equal(DEFAULT_CONFIGURATOR, '2026-12');
+    assert.equal(layoutOf(blankScenario()).version, '2026-12');
+    const old: Scenario = { ...blankScenario(), settings: { ...blankScenario().settings, configurator: 'pre-2026-12' } };
+    assert.equal(lineItemsOf(old), OLD.items);
   });
 
-  test('messages are calculated; everything else is asked', () => {
+  for (const version of CONFIGURATOR_VERSIONS) {
+    const layout = CONFIGURATORS[version];
+
+    test(`${version}: every line item has a distinct row, in workbook order`, () => {
+      const rows = layout.items.map((i) => i.baseRow);
+      assert.equal(new Set(rows).size, rows.length);
+      assert.deepEqual([...rows].sort((a, b) => a - b), rows);
+      assert.equal(new Set(layout.items.map((i) => i.key)).size, rows.length, 'and a distinct key');
+    });
+
+    test(`${version}: messages are calculated, storage estimated and overridable`, () => {
+      assert.deepEqual(
+        layout.items.filter((i) => i.source === 'calculated').map((i) => i.key),
+        ['messages'],
+      );
+      const ods = layout.items.find((i) => i.key === 'ods');
+      assert.equal(ods?.source, 'estimated');
+      const help = ods?.helpKey ? en[ods.helpKey] : '';
+      assert.match(help, /overridable/);
+      assert.match(help, /measured across 7,472 tenants/);
+      assert.match(help, /rounded up to a whole GiB/, 'and says why it is not the raw GiB');
+      const scenario: Scenario = { ...blankScenario(), settings: { ...blankScenario().settings, configurator: version } };
+      assert.ok(askedLineItemsOf(scenario).some((i) => i.key === 'ods'));
+    });
+
+    test(`${version}: no line item carries a price, rate, percentage or currency`, () => {
+      const text = JSON.stringify(layout.items);
+      assert.doesNotMatch(text, /€|EUR|USD|\$\d/);
+      assert.doesNotMatch(text, /\bprice\b/i);
+      // The uplift percentages are confidential; the December 2026 sheet
+      // prints both in its labels, and these do not.
+      assert.doesNotMatch(text, /1\.33|\d ?%/);
+    });
+  }
+
+  test('December 2026 drops DataHub 1.0 and asks DataHub 2.0 per period', () => {
+    const scenario = blankScenario();
+    const keys = lineItemsOf(scenario).map((i) => i.key);
+    for (const gone of ['dataHubStandard', 'dataHubQueriedGiB', 'dataHubDedicated', 'enterpriseFunctions']) {
+      assert.ok(!keys.includes(gone), gone);
+    }
     assert.deepEqual(
-      LINE_ITEMS.filter((i) => i.source === 'calculated').map((i) => i.key),
-      ['messages'],
+      DEC.items.filter((i) => i.key.startsWith('dataHub')).map((i) => [i.key, i.baseRow, i.source]),
+      [['dataHub', 40, 'dataHub'], ['dataHubUplift', 41, 'choice'], ['dataHubRetention', 42, 'asked']],
     );
-    assert.equal(ASKED_LINE_ITEMS.length, LINE_ITEMS.length - 1);
+    // The tenant count follows; the yes/no and the months are asked.
+    const asked = askedLineItemsOf(scenario).map((i) => i.key);
+    assert.ok(!asked.includes('dataHub'));
+    assert.ok(asked.includes('dataHubUplift') && asked.includes('dataHubRetention'));
   });
 
-  test('storage is filled in, and stays overridable', () => {
-    const ods = LINE_ITEMS.find((i) => i.key === 'ods');
-    assert.ok(ods);
-    // 'estimated' rather than 'calculated': the bytes behind it are measured
-    // now, but the per-tenant spread around them is wide, so the figure is
-    // offered and not imposed.
-    assert.equal(ods.source, 'estimated');
-    // The sentence itself lives in the catalogue now; the item points at it.
-    const help = ods.helpKey ? en[ods.helpKey] : '';
-    assert.match(help, /overridable/);
-    assert.match(help, /measured across 7,472 tenants/);
-    assert.match(help, /rounded up to a whole GiB/, 'and says why it is not the raw GiB');
-    // Still asked-for in the wizard, so a customer with real numbers can say so.
-    assert.ok(ASKED_LINE_ITEMS.some((i) => i.key === 'ods'));
-  });
+  test('DataHub 2.0 counts every tenant in a period where it is on, and the months beyond twelve', () => {
+    const base = blankScenario();
+    const item = (key: string) => DEC.items.find((i) => i.key === key)!;
+    const period = (commercial: Period['commercial']) => ({ ...base.periods[0]!, commercial });
 
-  test('no line item carries a price, rate or currency', () => {
-    const text = JSON.stringify(LINE_ITEMS);
-    assert.doesNotMatch(text, /€|EUR|USD|\$\d/);
-    assert.doesNotMatch(text, /\bprice\b/i);
-    // The DataHub uplift percentage is confidential; the tool records the
-    // yes/no and stays out of the arithmetic.
-    assert.doesNotMatch(text, /1\.33|33 ?%/);
+    // Months typed while DataHub is off count for nothing.
+    const off = period({ sharedCloud: 2, tenants: 3, dataHubRetention: 24 });
+    assert.equal(lineValue(off, item('dataHub')), 0, 'off by default');
+    assert.equal(lineValue(off, item('dataHubUplift')), false);
+    assert.equal(lineValue(off, item('dataHubRetention')), 0);
+
+    const on = period({ sharedCloud: 2, tenants: 3, dataHubUplift: true, dataHubRetention: 24 });
+    assert.equal(lineValue(on, item('dataHub')), 5, 'public cloud tenants plus additional ones');
+    assert.equal(lineValue(on, item('dataHubUplift')), true);
+    assert.equal(lineValue(on, item('dataHubRetention')), 24, 'beyond the included twelve');
+    assert.deepEqual(dataHubOf(on), { enabled: true, retentionMonths: 36 });
+    // In the Configurator's steps, and inside its range.
+    assert.equal(lineValue(period({ dataHubUplift: true, dataHubRetention: 18 }), item('dataHubRetention')), 24);
+    assert.equal(lineValue(period({ dataHubUplift: true, dataHubRetention: 99 }), item('dataHubRetention')), 48);
+    // A Dedicated deployment with no tenant line still runs DataHub somewhere.
+    assert.equal(dataHubTenants(period({ dedicatedProd: 1, dataHubUplift: true })), 1);
   });
 });
 
 describe('scenario normalisation', () => {
+  test('DataHub Standard from a format 2 save loads as DataHub 2.0 on in the same periods', async () => {
+    // Dropping it would quote the contract without an uplift somebody chose.
+    const { normalise } = await import('../src/ui/store.js');
+    const base = blankScenario();
+    const saved = {
+      ...base,
+      format: 2,
+      periods: [
+        { ...base.periods[0]!, index: 1, commercial: {} },
+        { ...base.periods[0]!, index: 2, commercial: { dataHubStandard: true } },
+      ],
+    };
+    const loaded = normalise(JSON.parse(JSON.stringify(saved)));
+    assert.equal(loaded.periods[0]!.commercial['dataHubUplift'], undefined);
+    assert.equal(loaded.periods[1]!.commercial['dataHubUplift'], true);
+    // The old answer stays, so the earlier edition still shows it.
+    assert.equal(loaded.periods[1]!.commercial['dataHubStandard'], true);
+    // In a current save it is the earlier edition's own row, and means nothing more.
+    const current = normalise(JSON.parse(JSON.stringify({ ...saved, format: 3 })));
+    assert.equal(current.periods[1]!.commercial['dataHubUplift'], undefined);
+  });
+
+  test('a contract-wide DataHub setting is copied into every period and dropped', async () => {
+    const { normalise } = await import('../src/ui/store.js');
+    const base = blankScenario();
+    const twoPeriods = [base.periods[0]!, { ...base.periods[0]!, index: 2 }];
+    const saved = { ...base, periods: twoPeriods, settings: { ...base.settings, dataHub: { enabled: true, retentionMonths: 36 } } };
+    const loaded = normalise(JSON.parse(JSON.stringify(saved)));
+    for (const p of loaded.periods) {
+      assert.equal(p.commercial['dataHubUplift'], true);
+      assert.equal(p.commercial['dataHubRetention'], 24, 'months beyond the included twelve');
+    }
+    assert.ok(!('dataHub' in loaded.settings));
+    const off = { ...saved, settings: { ...base.settings, dataHub: { enabled: false, retentionMonths: 36 } } };
+    assert.ok(normalise(JSON.parse(JSON.stringify(off))).periods.every((p) => p.commercial['dataHubUplift'] === undefined));
+  });
+
+  test('an unknown Configurator edition is dropped, a known one kept', async () => {
+    const { normalise } = await import('../src/ui/store.js');
+    const base = blankScenario();
+    const old = { ...base, settings: { ...base.settings, configurator: 'pre-2026-12' } };
+    assert.equal(normalise(old).settings.configurator, 'pre-2026-12');
+    const junk = { ...base, settings: { ...base.settings, configurator: '1999-01' } };
+    assert.equal(normalise(junk).settings.configurator, undefined);
+  });
+
   test('a byte figure saved by an older build is dropped, not carried', async () => {
     // The tool used to ask for bytes per stored value, because it had one
     // unverified number to offer and a reader might have a better one. Storage
@@ -1124,7 +1226,7 @@ describe('a stored storage figure keeps its meaning', () => {
     // period, where leaving it alone would quote 720.
     assert.equal(fixed.periods[0]!.commercial.ods, 5);
     assert.equal(fixed.periods[0]!.commercial.sharedCloud, 1, 'nothing else moves');
-    assert.equal(fixed.format, 2);
+    assert.equal(fixed.format, 3, 'and is written in the current format');
     // Rounded up, so the period is never quoted below what was stated.
     (old.periods as { commercial: Record<string, unknown> }[])[0]!.commercial = { ods: 61 };
     assert.equal(normalise(old).periods[0]!.commercial.ods, 6);
@@ -1137,7 +1239,7 @@ describe('a stored storage figure keeps its meaning', () => {
     const once = normalise(JSON.parse(JSON.stringify(now)));
     const twice = normalise(JSON.parse(JSON.stringify(once)));
     assert.equal(twice.periods[0]!.commercial.ods, 5);
-    assert.equal(normalise(blankScenario()).format, 2, 'a new scenario is born current');
+    assert.equal(normalise(blankScenario()).format, 3, 'a new scenario is born current');
   });
 });
 
@@ -1176,12 +1278,12 @@ describe('a library of scenarios', () => {
     assert.equal(sortedEntries(cleaned)[0]?.id, 'ok');
   });
 
-  test('an id is safe in a URL, because the Web SDK build routes on it', async () => {
+  test('an id is safe in a URL and a file name', async () => {
     const { newScenarioId } = await import('../lib/scenario/library.js');
     for (let i = 0; i < 200; i += 1) {
       const id = newScenarioId();
       assert.match(id, /^s[a-z0-9]+$/, id);
-      assert.equal(encodeURIComponent(id), id, 'must survive scenario/:id');
+      assert.equal(encodeURIComponent(id), id, 'needs no escaping anywhere it is written');
     }
     // Distinct within the same millisecond, which is when two clicks land.
     const ids = new Set(Array.from({ length: 500 }, () => newScenarioId(1_700_000_000_000)));
@@ -1196,65 +1298,6 @@ describe('a library of scenarios', () => {
   });
 });
 
-
-describe('what the left navigator shows', () => {
-  /**
-   * The shape, not the SDK objects. `@c8y/ngx-components` cannot be imported
-   * outside a bundler, so the factory itself is verified by a deploy -- which
-   * is exactly how the first cut shipped a `get()` that threw and took the
-   * whole left menu with it, this app's entry and every other app's. Whatever
-   * can be decided without the SDK is decided here, where a test can reach it.
-   */
-  async function nodes(entries: Array<{ id: string; name: string; savedAt: number }>, max?: number) {
-    const { scenarioNavNodes } = await import('../lib/wizard/navigator.js');
-    return scenarioNavNodes(entries, 'Untitled scenario', max);
-  }
-
-  test('every scenario is a top-level entry, in the library\'s own order', async () => {
-    const list = await nodes([
-      { id: 's1', name: 'Acme rooftop HVAC', savedAt: 2 },
-      { id: 's2', name: '   ', savedAt: 1 },
-    ]);
-    assert.equal(list.length, 2, 'no parent node to fold them into');
-    assert.equal(list[0]?.label, 'Acme rooftop HVAC');
-    assert.equal(list[0]?.path, '/scenario/s1');
-    // A customer's own name is data, so the shell must not translate it.
-    assert.equal(list[0]?.translateLabel, false);
-    // A nameless scenario still gets a row somebody can click, and that label
-    // is the tool's own word, so it is translated.
-    assert.equal(list[1]?.label, 'Untitled scenario');
-    assert.equal(list[1]?.translateLabel, true);
-    // Descending priority, so the shell keeps newest-first rather than sorting
-    // equal priorities however it likes.
-    assert.ok(list[0]!.priority > list[1]!.priority, 'order is stated, not hoped for');
-  });
-
-  test('an empty library still leaves the application reachable', async () => {
-    // Cannot happen -- both stores open one on first load -- but a menu is the
-    // way in, so it does not get to be empty on a technicality.
-    const list = await nodes([]);
-    assert.equal(list.length, 1);
-    assert.equal(list[0]?.label, 'Message calculator');
-    assert.equal(list[0]?.path, '/');
-    assert.equal(list[0]?.translateLabel, true);
-  });
-
-  test('every scenario reaches the menu, because nothing else lists them', async () => {
-    const many = Array.from({ length: 30 }, (_, i) => ({
-      id: `s${i}`,
-      name: `Scenario ${i}`,
-      savedAt: 100 - i,
-    }));
-    // The page had a picker and the menu was capped at eight. The picker is
-    // gone -- the navigator is the library -- so a cap would not tidy the menu,
-    // it would strand the ninth scenario where only a saved URL could reach it.
-    assert.equal((await nodes(many)).length, 30);
-    // A cap of none is not a crash, and not an empty menu either.
-    const none = await nodes(many, 0);
-    assert.equal(none.length, 1);
-    assert.equal(none[0]?.path, '/');
-  });
-});
 
 describe('the measurement-type dropdown', () => {
   const t = makeT('en');

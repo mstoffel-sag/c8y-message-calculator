@@ -1,7 +1,8 @@
 # Cumulocity Message Calculator — Concept
 
-**Status:** rev 44 — shortened to the current state; the history of superseded designs is in git, not
-here · **Owner:** marco.stoffel@cumulocity.com · **Date:** 2026-10-15
+**Status:** rev 47 — one app: the Web SDK build is removed (rev 46: DataHub 2.0 asked per period in
+the add-ons table; rev 45: the December 2026 edition beside the earlier one, hot storage in months) · **Owner:** marco.stoffel@cumulocity.com ·
+**Date:** 2026-12-04
 
 ---
 
@@ -250,7 +251,7 @@ A fleet holding 150 MiB pays one unit a month; for small fleets the rounding *is
 | Bytes per alarm document | **2.7 kB** | Same fit; no spread of its own |
 | Bytes per operation document | **2.7 kB** | Not measured; priced as an alarm |
 | DataHub extract, relative to MongoDB | **20–25 %** | Rule of thumb, *to be verified* |
-| Retention | asked per type, over a scenario default | A tenant setting the tool cannot read |
+| Retention | asked per type in days, over a scenario default in months | A tenant setting the tool cannot read |
 
 **Where the bytes come from:** 39,889 tenant-months across 7,472 tenants, six month-end snapshots.
 The estimator is the change in storage between consecutive snapshots over the documents written that
@@ -280,6 +281,16 @@ empty field means that default, and zero means "not kept".
 
 Storage counts creates only — an alarm bills twice and stores once. Every registered device stays in
 the inventory until deleted, so registrations accumulate and never age out.
+
+#### Hot storage and DataHub 2.0
+
+Two retentions, set independently. **Hot storage** is one setting of the tenant, above the add-ons
+table, in months (a twelfth of a year, so 12 months is 365 days); it decides `D37`. **DataHub 2.0**
+is asked per period in the table, and keeps a copy of everything written, inventory included, for
+that period's months, 12 to 60 in steps of 12; it moves no GiB the Configurator bills, because its
+storage is paid through the message uplift. In a month where DataHub 2.0 is on, the DataHub figure is
+20–25 % of that copy, walked back through the month's own period's window; where it is off, it stays
+20–25 % of what hot storage holds, which is what an offload of today's data would be.
 
 ---
 
@@ -409,29 +420,43 @@ Each machine type is a disclosure whose header answers *what did I model here, a
 volume is it*: its parts, measurement types, and messages per 31-day month at its own count. The
 header is **scoped to the step** — Measurements counts measurements, each discrete panel its own
 element, and only Machines totals all five. One function, `lib/wizard/machine-line.ts`, produces
-every version in both apps.
+every version.
 
 ### The commercial line items
 
-The Configurator repeats a block per period, 30 rows apart (period 1 at rows 21–49, period 2 at
-51–79, …), so every figure has an exact cell address.
+The Configurator repeats a block per period, so every figure has an exact cell address. Two editions
+are kept side by side (`lib/engine/configurator.ts`), because a quote already sent was laid out on the
+edition it was made for; the scenario names its edition, and a new one gets December 2026. Rows 27–37
+(messages, the nine counters, storage) are the same in both.
 
-| Group | Line items | Period-1 rows |
+| Group | December 2026, blocks 34 rows apart | Before December 2026, blocks 30 rows apart |
 |---|---|---|
-| Deployment | Public/Shared Cloud · Dedicated Production · Development · Testing | 23–26 |
-| Core Metrics | Messages (**calculated**) · Operational Data Store (**estimated**, §4.6) | 27, 37 |
-| Add-Ons | Streaming Analytics · DataHub Standard + data queried · DataHub Dedicated · Microservice Hosting · Enterprise Functions · Tenants · Data Broker · VPN Services | 38–46 |
-| Support | Gold (Public Cloud Upgrade) | 47 |
+| Deployment | Standard Dedicated Environment · Advanced Dedicated Production · Development and Testing · Testing (23–26) | Public/Shared Cloud · Dedicated Production · Development · Testing (23–26) |
+| Core Metrics | Messages (**calculated**) · Operational Data Store (**estimated**, §4.6) (27, 37) | the same |
+| Add-Ons | Tenant on Public Shared Cloud · Streaming Analytics · DataHub 2.0 ×3 · Microservice Hosting · Tenants · Data Broker · VPN Services · Protocol Gateway · End User Analytics (38–50) | Streaming Analytics · DataHub Standard + data queried · DataHub Dedicated · Microservice Hosting · Enterprise Functions · Tenants · Data Broker · VPN Services (38–46) |
+| Support | Premium (Standard Dedicated Environment Upgrade) (51) | Gold (Public Cloud Upgrade) (47) |
 
-Everything else is **asked**. Two inputs move no quantity but matter to the quote:
+Public cloud keeps one key across editions: a public cloud deployment was one tenant. The December
+2026 sheet still lists DataHub Queried Data and DataHub Dedicated; the tool leaves both out, because
+DataHub 2.0 is the offer it quotes.
 
-- **DataHub Standard (yes/no per period)** — the Configurator raises the message rate by an uplift
-  in those periods. The percentage is confidential, so the Quote sheet takes it as an empty cell,
-  like the discount.
+Everything else is **asked**. Some inputs move no quantity but matter to the quote:
+
+- **DataHub 2.0 (December 2026)** — asked per period, as the Configurator asks it: the message
+  uplift yes/no (row 41) is DataHub being on in the period, and extended retention (row 42) is the
+  months beyond the included 12, in steps of 12, counted only where the period says yes. The base fee
+  (row 40) follows and is not asked: **every tenant** (public cloud plus additional, at least one) in
+  a period where it is on. The Configurator raises the message rate by the uplift, plus a further
+  uplift per 12 months of extended retention, **added, not compounded**. Both percentages are
+  confidential, so the Quote sheet takes them as empty cells (`D7`, `D8`), like the discount. A
+  retention shorter than an earlier period's is allowed and flagged in the cell, since it drops the
+  older data. A format 2 save with DataHub Standard at yes loads with DataHub 2.0 on in the same
+  periods and 12 months.
+- **DataHub Standard (yes/no per period, the earlier edition)** — the uplift in `D7`, per period.
 - **The hyperscaler** (Cumulocity Chosen, AWS, Azure; `E6`), asked once — it selects the VPN price.
 
 Never asked: discounts, currency, margin, minimum commitments, approval thresholds, the uplift
-percentage.
+percentages, the DataHub base fee.
 
 ### 6.6 The commit-to-consume commitment
 
@@ -450,7 +475,7 @@ prices the sheet with made-up figures and holds it to the Configurator's arithme
 **Each period is quoted at its peak month's billable units × its length** — the safe side, never
 below consumption. Messages are rounded up to blocks of 100,000 **per month** before multiplying, so
 each month's part-block is paid for; a test pins that order. `periodQuotes` in
-`lib/engine/commitment.ts` computes this for both apps and the workbook. Month-by-month consumption
+`lib/engine/commitment.ts` computes this for the app and the workbook. Month-by-month consumption
 and the headroom between the two are computed in the engine and not shown.
 
 ---
@@ -516,24 +541,19 @@ lib/presets    machine archetypes and the metric catalogue
 lib/i18n       every user-visible string, English and German
 lib/format     Intl number and month formatting
 lib/diagram    explainer and measurement-diagram geometry
-lib/wizard     steps, machine summary line, navigator entries
+lib/wizard     steps, machine summary line
 lib/xlsx       zip and .xlsx writer
-src/ui         standalone build: preact + esbuild, ~450 kB, needs no backend
-src/c8y        Web SDK build: Angular 21 + @c8y/ngx-components 1024.18.0 (y2027-lts)
+src/ui         the app: preact + esbuild, ~450 kB, needs no backend
 ```
 
-- **Two builds, one engine.** Everything that decides a number is in `lib/`, which a test keeps free
-  of any framework, SDK, DOM or browser API. Both builds are `HOSTED` zips and can be uploaded;
-  neither contains pricing data, so neither needs a different audience.
+- **One app, one engine.** Everything that decides a number is in `lib/`, which a test keeps free of
+  any framework, SDK, DOM or browser API. The app is a `HOSTED` zip and can be uploaded to a tenant;
+  it contains no pricing data, so it needs no different audience.
 - **Client-side only.** No microservice; no scenario leaves the browser.
-- **What the Web SDK build uses from the SDK:** the stepper and its buttons, `c8y-title` and action
-  bar items, `hookNavigator`/`hookRoute`, the alert channel for copy feedback, and the shell's
-  language. Not used: formly, `c8y-data-grid`, echarts, and `@ngx-translate` for the catalogue,
-  which stays typed in `lib/i18n` because the workbook renders from it too. The diagrams are
-  hand-written SVG over shared geometry. The cost is roughly 15× the bytes of the standalone build
-  and an Angular version pinned to the SDK line.
-- **The Web SDK build type-checks nothing on build** (`aot: false`, babel); `c8y:typecheck` runs
-  `ngc` and is the only check of a template.
+- **No Web SDK build.** An Angular app on `@c8y/ngx-components`, inside the shell, was built beside
+  this one and removed on 2026-12-04: every change had to be made twice, and it could not be
+  rendered or tested outside a tenant. Git history has it; `lib/` staying framework-free is what
+  keeps a port possible.
 
 ### 8.1 Strings
 
@@ -548,14 +568,10 @@ name becomes a fragment name), the generated workbook, and REST paths and MQTT t
 
 ### 8.2 A library of scenarios
 
-One estimate per customer, kept side by side. The Web SDK build lists every scenario as a top-level
-entry in the shell's left navigator, newest first, each a route `scenario/:id`; **New** and
-**Delete** are header actions. The standalone build has a picker instead. `lib/scenario/library.ts`
-holds the index (`{ id, name, savedAt }`), so the menu never parses a fleet;
-`lib/wizard/navigator.ts` decides the menu as a pure, tested function, and the SDK factory around it
-is wrapped so a bad entry costs its own row, never the menu.
+One estimate per customer, kept side by side, in a picker. `lib/scenario/library.ts` holds the index
+(`{ id, name, savedAt }`), so the list never parses a fleet.
 
-**Persistence is the browser**, under one key both builds share, plus JSON import/export. Managed
+**Persistence is the browser**, plus JSON import/export. Managed
 objects in the tenant remain the right home and are unbuilt: that would be the tool's first call to
 the platform API.
 
@@ -563,7 +579,7 @@ the platform API.
 
 | Phase | Content | State |
 |---|---|---|
-| P0–P3 | Engine, both builds, explainer, guidance, presets, export, scenario library | **done** |
+| P0–P3 | Engine, the app, explainer, guidance, presets, export, scenario library | **done** |
 | P4 | Pre-fill from tenant statistics; scenario comparison; scenarios as managed objects | later |
 | P5 | Write the counters straight into a Configurator copy | later |
 
@@ -619,8 +635,6 @@ database that behaves at scale.
   Configurator's definition includes), and its seventh column is inventory *requests*, not updates.
 - **Storage bytes** for events, alarms and operations have no measured spread; operations no
   measurement at all.
-- **The Web SDK build cannot be rendered by any check in this repo.** `c8y:deploy` to a test tenant
-  works; everything about its screens beyond that rests on `c8y:typecheck` and on use in a tenant.
 
 ---
 

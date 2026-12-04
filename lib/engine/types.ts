@@ -2,8 +2,8 @@
  * The message calculator's data model. CONCEPT.md section 5.
  *
  * Framework-agnostic on purpose: nothing in lib/ may import a UI library, a
- * Cumulocity SDK package or the DOM. The engine is the half of this tool that
- * has to survive being ported into an Angular app, so it stays portable.
+ * Cumulocity SDK package or the DOM. It was ported into an Angular app once and
+ * survived; it stays portable so it could be again.
  */
 
 import type { Key, Params } from '../i18n/index.js';
@@ -229,7 +229,18 @@ export interface ScenarioSettings {
    * Configurator's own default.
    */
   hyperscaler?: Hyperscaler;
+  /**
+   * Which edition of the Sales Configurator the quote is laid out for. The
+   * editions differ in rows, labels and add-ons, so the workbook and the
+   * Deployment table follow whichever one the salesperson will paste into.
+   * Absent means DEFAULT_CONFIGURATOR (configurator.ts).
+   */
+  configurator?: ConfiguratorVersion;
 }
+
+/** The Sales Configurator editions the tool can lay a quote out for. */
+export const CONFIGURATOR_VERSIONS = ['2026-12', 'pre-2026-12'] as const;
+export type ConfiguratorVersion = (typeof CONFIGURATOR_VERSIONS)[number];
 
 /**
  * The saved-scenario format this build writes. Bumped when a stored value
@@ -241,7 +252,7 @@ export interface ScenarioSettings {
  *    was GiB-months for the whole period, and the workbook multiplied it by
  *    the months a second time.
  */
-export const SCENARIO_FORMAT = 2;
+export const SCENARIO_FORMAT = 3;
 
 export interface Scenario {
   /** See SCENARIO_FORMAT. Absent on anything saved before format 2. */
