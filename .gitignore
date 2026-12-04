@@ -2,8 +2,6 @@ node_modules/
 dist/
 dist-test/
 dist-package/
-dist-c8y/
-.angular/
 .DS_Store
 
 # Editor swap files. A stale .CONCEPT.md.swp from a vim session left open for
@@ -15,9 +13,8 @@ dist-c8y/
 *.swo
 *~
 
-# Tenant credentials. `@c8y/devkit:deploy` reads url/user/password from here
-# (dotenv, C8Y_-prefixed), which is the convenient way to deploy and exactly
-# the file that must never reach a remote.
+# Tenant credentials, should a deploy script ever read them from here again.
+# Exactly the file that must never reach a remote.
 .env
 
 # The Sales Configurator workbook is the internal price list. It is the

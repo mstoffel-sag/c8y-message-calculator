@@ -98,6 +98,7 @@ const topbar = `<div class="topbar-inner">
   <button class="ghost danger">${t('nav.reset')}</button>
   <label class="ghost file">${t('io.import')}</label>
   <button class="ghost">${t('io.export')}</button>
+  <label class="locale"><select><option>${t('configurator.2026-12')}</option><option>${t('configurator.pre-2026-12')}</option></select></label>
   <label class="locale"><select><option>${t(theme === 'light' ? 'app.theme.light' : 'app.theme.dark')}</option></select></label>
   <label class="locale"><select><option>${locale.toUpperCase()}</option></select></label>
 </div>`;

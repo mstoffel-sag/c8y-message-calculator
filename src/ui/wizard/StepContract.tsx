@@ -10,7 +10,6 @@
  */
 
 import {
-  DEFAULT_RETENTION_DAYS,
   type Scenario,
   type ScenarioResult,
 } from '../../../lib/engine/index.js';
@@ -62,21 +61,6 @@ export function StepContract({ scenario, onChange, result }: Props & { result: S
               min={2000}
               value={scenario.settings.startYear}
               onChange={(startYear) => onChange({ ...scenario, settings: { ...scenario.settings, startYear } })}
-            />
-            {/* Retention changes nothing about how many messages are sent -- only
-                how many of them are still on disk. It is here rather than on the
-                results screen because it is a fact about the tenant, like the
-                calendar start, not an output. */}
-            <Num
-              label={t('contract.retention')}
-              width="150px"
-              min={1}
-              suffix={t('contract.retention.suffix')}
-              title={t('contract.retention.title')}
-              value={scenario.settings.retentionDays ?? DEFAULT_RETENTION_DAYS}
-              onChange={(retentionDays) =>
-                onChange({ ...scenario, settings: { ...scenario.settings, retentionDays } })
-              }
             />
           </div>
 
@@ -144,3 +128,4 @@ export function StepContract({ scenario, onChange, result }: Props & { result: S
     </>
   );
 }
+

@@ -14,6 +14,5 @@
     "jsxImportSource": "preact",
     "verbatimModuleSyntax": true
   },
-  "include": ["lib", "src", "test"],
-  "exclude": ["src/c8y"]
+  "include": ["lib", "src", "test"]
 }

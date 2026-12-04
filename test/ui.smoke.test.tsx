@@ -294,15 +294,30 @@ describe('the wizard renders', () => {
     assert.match(html, /four messages per command/i);
   });
 
-  test('contract: lists every asked line item with its cell', () => {
+  test('contract: lists every asked line item of the edition', () => {
     const html = render(<StepContract {...props} result={result} />);
     for (const label of [
-      'Public/Shared Cloud', 'Dedicated - Production', 'Operational Data Store',
-      'Streaming Analytics', 'DataHub - Standard Deployment', 'Microservice Hosting',
-      'Enterprise Functions', 'Data Broker', 'VPN Services', 'Gold',
+      'Standard Dedicated Environment', 'Advanced Dedicated - Production', 'Operational Data Store',
+      'Tenant on Public Shared Cloud', 'Streaming Analytics', 'Microservice Hosting',
+      'Data Broker', 'VPN Services', 'Protocol Gateway', 'End User Analytics', 'Premium',
     ]) {
       assert.match(html, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), `missing ${label}`);
     }
+    // DataHub 2.0 is asked in the table, a yes/no and its months per period;
+    // the months are greyed while the period says no, and move in twelves.
+    assert.match(html, /DataHub 2\.0 - Message Uplift/);
+    assert.match(html, /type="number" min="0" max="48" step="12" disabled/);
+    const on = { ...props.scenario, periods: props.scenario.periods.map((p) => ({ ...p, commercial: { dataHubUplift: true, dataHubRetention: 24 } })) };
+    assert.match(render(<StepContract {...props} scenario={on} result={result} />), /type="number" min="0" max="48" step="12" value="24"/);
+    assert.doesNotMatch(html, /DataHub - Standard Deployment|Enterprise Functions/);
+
+    // The earlier edition still lays out the earlier rows.
+    const old = { ...props.scenario, settings: { ...props.scenario.settings, configurator: 'pre-2026-12' as const } };
+    const oldHtml = render(<StepContract {...props} scenario={old} result={result} />);
+    for (const label of ['Public/Shared Cloud', 'DataHub - Standard Deployment', 'Enterprise Functions', 'Gold']) {
+      assert.ok(oldHtml.includes(label), `missing ${label} in the earlier edition`);
+    }
+    assert.doesNotMatch(oldHtml, /DataHub 2\.0/, 'and has no DataHub 2.0 rows');
     assert.doesNotMatch(html, /\bD2[0-9]\b|\bD3[0-9]\b/, 'no Configurator cell references');
     assert.match(html, /commit-to-consume/i);
   });
@@ -329,7 +344,7 @@ describe('the wizard renders', () => {
     assert.match(html, /Deployment &amp; add-ons/);
     // One column per period in the line-item table, and one row per period in
     // the ramp table, from the same scenario.
-    assert.match(html, /Public\/Shared Cloud/, 'the line items are there');
+    assert.match(html, /Tenant on Public Shared Cloud/, 'the line items are there');
   });
 
   test('results: carries every counter and the hand-off', () => {
@@ -412,14 +427,15 @@ describe('the hand-off row explains its own buttons', () => {
 
   test('every row at zero collapses, counters included', () => {
     const html = render(<Handoff scenario={scenario} result={result} />);
-    // 13 unused line items plus Events Updated, which is zero on this fleet.
-    assert.match(html, /14 rows at zero/);
+    // 15 unused line items of the December 2026 edition, the three DataHub 2.0
+    // lines among them, plus Events Updated, which is zero on this fleet.
+    assert.match(html, /16 rows at zero/);
     assert.doesNotMatch(html, /Streaming Analytics/, 'an unused add-on is collapsed');
     assert.doesNotMatch(html, /VPN Services/);
     assert.doesNotMatch(html, /Events Updated/, 'and so is a counter at zero');
     // What is in use stays, and so does everything that is never "unused":
     // Messages is calculated, the storage line is estimated.
-    assert.match(html, /Public\/Shared Cloud/);
+    assert.match(html, /Tenant on Public Shared Cloud/);
     assert.match(html, /Messages/);
     assert.match(html, /Operational Data Store/);
     // The eight counters that carry a figure are all still on screen.
@@ -501,7 +517,7 @@ describe('the storage estimate shows its working', () => {
   const result = computeScenario(scenario);
 
   test('results: reports a range, both ends of it, and where it came from', () => {
-    const html = render(<StoragePanel result={result} />);
+    const html = render(<StoragePanel scenario={scenario} result={result} />);
     assert.match(html, /Operational storage/);
     // The §9 fleet holds 174 M values at every month end -- 30 days of writing
     // at 5.8 M values a day -- but only 44.4 M measurement documents, because
@@ -517,7 +533,7 @@ describe('the storage estimate shows its working', () => {
   });
 
   test('the figure it quotes is what is billed, with what is on disk beside it', () => {
-    const html = render(<StoragePanel result={result} />);
+    const html = render(<StoragePanel scenario={scenario} result={result} />);
     // The quantity is one month in whole GiB, the period's fullest, because
     // ODS bills each month rounded up and the Configurator multiplies by the
     // months -- with its unit in the stat's label.
@@ -537,7 +553,7 @@ describe('the storage estimate shows its working', () => {
   });
 
   test('it says which half of itself rests on the weaker assumption', () => {
-    const html = render(<StoragePanel result={result} />);
+    const html = render(<StoragePanel scenario={scenario} result={result} />);
     // Documents are counted in -- omitting them understates a commit-to-consume
     // bill -- so what the panel owes the reader is the share they make up, and
     // the fact that their byte figures have no measured spread of their own.
@@ -919,9 +935,8 @@ describe('the scenario library', () => {
   test('import and export are on the first step, not only the last', async () => {
     // They used to render in the bottom bar of the results step alone, so a
     // scenario could not be loaded without first walking to the end of the
-    // wizard you were trying to skip. The Web SDK build never had that problem
-    // -- its action bar carries both on every step -- and this is the test that
-    // keeps the two builds saying the same thing.
+    // wizard you were trying to skip. This keeps them in the top bar, on every
+    // step.
     const html = await frame((save, id) => {
       save(id(), { ...blankScenario(), name: 'Only one' });
     });

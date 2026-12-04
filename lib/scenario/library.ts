@@ -1,12 +1,10 @@
 /**
  * The index of saved scenarios: what is in the library, not where it is kept.
  *
- * Both builds grew a library at the same time and for the same reason — one
- * estimate per customer, kept side by side rather than overwritten — but they
- * disagree about the shelf. The Web SDK build lists them in the shell's
- * navigator; the standalone build has a picker in its own top bar. What they
- * must not disagree about is the shape of an entry, the id, or which one is
- * newest, so that part lives here.
+ * One estimate per customer, kept side by side rather than overwritten. The
+ * shelf -- the rail beside the wizard -- is the app's; the shape of an entry,
+ * the id, and which one is newest are decided here, where a test can reach
+ * them.
  *
  * Nothing in this file reads or writes anything. Every function takes the index
  * it is given and returns a new one, exactly like `edits.ts` — which is what
@@ -39,8 +37,8 @@ export interface ScenarioEntry {
 }
 
 /**
- * Ids are opaque and travel in a URL, so they are made of characters that
- * survive one: the Web SDK build routes on `scenario/:id`.
+ * Ids are opaque, and made of characters that need no escaping in a URL, a
+ * storage key or a file name, wherever one ends up.
  */
 export function newScenarioId(now = Date.now(), random = Math.random): string {
   return `s${now.toString(36)}${random().toString(36).slice(2, 7)}`;
@@ -66,7 +64,7 @@ export function sortedEntries(entries: ScenarioEntry[]): ScenarioEntry[] {
  * Records a save: adds the entry if it is new, updates its name and timestamp
  * if it is not.
  *
- * Called on every edit in both builds, so it has to be cheap and it has to be
+ * Called on every edit, so it has to be cheap and it has to be
  * idempotent -- the name is copied from the scenario each time rather than
  * being a second thing to keep in step by hand.
  */

@@ -19,8 +19,8 @@
  * better version of the demo than a panel competing with a form.
  *
  * `<dialog>` rather than a hand-built overlay: Escape, the backdrop, the focus
- * trap and the top layer all come with it, in both builds, with no modal
- * machinery to get wrong in the one that cannot be rendered here.
+ * trap and the top layer all come with it, with no modal machinery to get
+ * wrong.
  */
 
 import { useRef, useState } from 'preact/hooks';

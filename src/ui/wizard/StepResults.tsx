@@ -51,7 +51,7 @@ export function StepResults({
           quantity a period is quoted on: D27 and D37 are the two numbers that
           leave this page. */}
       <Handoff scenario={scenario} result={result} />
-      <Storage result={result} />
+      <Storage scenario={scenario} result={result} />
       <DownloadWorkbook scenario={scenario} result={result} />
       <Design scenario={scenario} />
       <Results scenario={scenario} result={result} />

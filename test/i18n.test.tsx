@@ -32,7 +32,7 @@ import { LocaleContext, useLocale } from '../src/ui/i18n.js';
 import { compact, formatLocale, setFormatLocale } from '../src/ui/format.js';
 import { computeScenario } from '../lib/engine/index.js';
 import { conceptSection9Scenario } from '../lib/presets/index.js';
-import { COUNTER_LABELS, LINE_ITEMS } from '../lib/engine/index.js';
+import { CONFIGURATORS, COUNTER_LABELS } from '../lib/engine/index.js';
 import { PROTOCOLS, UNITS, catalogFor } from '../lib/presets/catalog.js';
 import { STEPS } from '../src/ui/wizard/steps.js';
 import { StepFleet } from '../src/ui/wizard/StepFleet.js';
@@ -184,7 +184,7 @@ describe('a German session is German', () => {
    * a chosen name becomes scenario data (lib/i18n NOT_TRANSLATED).
    */
   const english = [
-    ...LINE_ITEMS.flatMap((i) => [i.label, i.unit]),
+    ...Object.values(CONFIGURATORS).flatMap((c) => c.items.flatMap((i) => [i.label, i.unit])),
     ...Object.values(COUNTER_LABELS),
     ...PROTOCOLS.flatMap((p) => [p.label ?? '', p.value]),
     ...UNITS.map((u) => u.label ?? ''),

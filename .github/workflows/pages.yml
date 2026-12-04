@@ -1,10 +1,8 @@
-# Publishes the standalone build to GitHub Pages on every push to main.
+# Publishes the app to GitHub Pages on every push to main.
 #
-# The standalone build is the one that can be served: it draws its own frame and
-# needs no backend, where the Web SDK build cannot start without a Cumulocity
-# tenant to fetch its options from. So this is the demo link, and dist/ goes up
-# exactly as `npm run build` leaves it -- index.html, the bundle, the stylesheet
-# and the self-hosted fonts.
+# It draws its own frame and needs no backend, so it can be served as it is:
+# this is the demo link, and dist/ goes up exactly as `npm run build` leaves it
+# -- index.html, the bundle, the stylesheet and the self-hosted fonts.
 #
 # The site is public. That is fine for this app and load-bearing for the one
 # hard constraint: the tool ships quantities only, the workbook's price column
@@ -35,8 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          # Angular 21 wants ^20.19 || ^22.12 || >=24, and the tests build the
-          # whole repo, not only the standalone half.
+          # The version the repo is developed and tested on.
           node-version: '22'
           cache: npm
       - run: npm ci

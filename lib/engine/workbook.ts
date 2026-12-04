@@ -12,12 +12,10 @@
  */
 
 import {
-  COUNTER_BASE_ROWS,
+  DATAHUB_MONTH_STEP,
   HYPERSCALER_LABEL,
-  LINE_ITEMS,
-  PERIOD_ROW_STRIDE,
-  cellFor,
-  periodMonthsCell,
+  layoutOf,
+  lineValue,
 } from './configurator.js';
 import { COUNTER_KEYS, COUNTER_LABELS } from './types.js';
 import { formatRatePeriod } from './cadence.js';
@@ -413,22 +411,18 @@ const QUOTE_COL = {
 /** Where the catalog discount is typed, referenced absolutely by every line. */
 const DISCOUNT_CELL = '$D$6';
 /**
- * Where the DataHub Standard uplift is typed. The Configurator raises the
- * message rate by it in every period that answers Yes; the percentage itself
- * is internal, so the cell ships empty like every price (CONCEPT.md section 1).
+ * Where the DataHub uplift is typed -- DataHub Standard in the edition before
+ * December 2026, DataHub 2.0 in that one. The Configurator raises the message
+ * rate by it in every period that answers Yes; the percentage itself is
+ * internal, so the cell ships empty like every price (CONCEPT.md section 1).
  */
 const UPLIFT_CELL = '$D$7';
-
-/** A commercial quantity as a number, for caching a cross-sheet reference. */
-function commercialQuantity(period: Period | undefined, key: string): number {
-  const value = period?.commercial[key];
-  return typeof value === 'number' ? value : 0;
-}
-
-/** A yes/no line item, as the sheet prints it. */
-function commercialBool(period: Period | undefined, key: string): boolean {
-  return period?.commercial[key] === true;
-}
+/**
+ * DataHub 2.0 only: the further uplift per twelve months kept beyond the
+ * included ones, added to the one above rather than compounded on it. Empty
+ * for the same reason.
+ */
+const RETENTION_UPLIFT_CELL = '$D$8';
 
 /**
  * Sheet 2: the quote, and the commit-to-consume commitment.
@@ -461,9 +455,21 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
   const PRICE = TERM + 1;
   const TOTAL = PRICE + 1;
 
-  const MONTHS_ROW = 12;
-  const HEAD_ROW = 13;
-  const FIRST_ITEM = 14;
+  const layout = layoutOf(scenario);
+  const items = layout.items;
+  const has = (key: string) => items.some((item) => item.key === key);
+  // DataHub 2.0 needs one more input than DataHub Standard did -- the uplift
+  // per further twelve months -- so in that edition everything from the
+  // hyperscaler down sits one row lower. The earlier edition's sheet stays
+  // exactly as it was: quotes already sent were made on it.
+  const shift = has('dataHubRetention') ? 1 : 0;
+  const HYPERSCALER_ROW = 8 + shift;
+  const COMMITMENT_ROW = 9 + shift;
+  const COMMITMENT_NOTE_ROW = 10 + shift;
+  const NOTES_ROW = 11 + shift;
+  const MONTHS_ROW = 12 + shift;
+  const HEAD_ROW = 13 + shift;
+  const FIRST_ITEM = 14 + shift;
 
   /** "D13*D$11+E13*E$11": a quantity per month, over the term. */
   const overTerm = (r: number, wrap: (cell: string) => string) =>
@@ -471,11 +477,13 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
       .map((p) => `${wrap(`${colName(periodCol(p.index))}${r}`)}*${colName(periodCol(p.index))}$${MONTHS_ROW}`)
       .join('+');
 
-  const itemRows = LINE_ITEMS.map((item, i) => ({ item, r: FIRST_ITEM + i }));
-  const lastItemRow = FIRST_ITEM + LINE_ITEMS.length - 1;
+  const itemRows = items.map((item, i) => ({ item, r: FIRST_ITEM + i }));
+  const lastItemRow = FIRST_ITEM + items.length - 1;
   const rowOf = (key: string) => itemRows.find(({ item }) => item.key === key)!.r;
   const messagesRow = rowOf('messages');
-  const dataHubRow = rowOf('dataHubStandard');
+  const dataHubRow = rowOf(has('dataHubUplift') ? 'dataHubUplift' : 'dataHubStandard');
+  const retentionRow = has('dataHubRetention') ? rowOf('dataHubRetention') : undefined;
+  const periodOf = (index: number) => scenario.periods.find((p) => p.index === index);
   const monthlyRow = lastItemRow + 2;
   const periodRow = monthlyRow + 1;
   const totalRow = periodRow + 2;
@@ -483,11 +491,17 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
 
   /**
    * One period's messages at the rate it pays: the Configurator's G27, which is
-   * the message price raised by the uplift where DataHub Standard says Yes. An
-   * empty uplift cell adds nothing, so the sheet is right before it is filled.
+   * the message price raised by the uplift where DataHub says Yes -- and, for
+   * DataHub 2.0, raised again per twelve months kept beyond the included ones,
+   * the two uplifts added together. An empty uplift cell adds nothing, so the
+   * sheet is right before it is filled.
    */
+  const uplift = (col: string) =>
+    retentionRow === undefined
+      ? UPLIFT_CELL
+      : `${UPLIFT_CELL}+${col}${retentionRow}/${DATAHUB_MONTH_STEP}*${RETENTION_UPLIFT_CELL}`;
   const messagesAtRate = (col: string) =>
-    `ROUNDUP(${col}${messagesRow}/${MESSAGE_BILLING_UNIT},0)*(1+IF(${col}${dataHubRow}="Yes",${UPLIFT_CELL},0))`;
+    `ROUNDUP(${col}${messagesRow}/${MESSAGE_BILLING_UNIT},0)*(1+IF(${col}${dataHubRow}="Yes",${uplift(col)},0))`;
 
   const rows: Row[] = [
     row(1, [text(CAT, 'Quote', 'title')]),
@@ -521,17 +535,32 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
       { col: 4, value: null, style: 'percentInput' },
       text(UNIT, 'applies to every line except Messages, as the Configurator does', 'note'),
     ]),
-    row(7, [
-      text(LABEL, 'DataHub Standard uplift', 'label'),
-      { col: 4, value: null, style: 'percentInput' },
-      text(UNIT, 'raises the message rate in every period with DataHub - Standard Deployment at Yes, as the Configurator does', 'note'),
-    ]),
-    row(8, [
+    retentionRow === undefined
+      ? row(7, [
+          text(LABEL, 'DataHub Standard uplift', 'label'),
+          { col: 4, value: null, style: 'percentInput' },
+          text(UNIT, 'raises the message rate in every period with DataHub - Standard Deployment at Yes, as the Configurator does', 'note'),
+        ])
+      : row(7, [
+          text(LABEL, 'DataHub 2.0 message uplift', 'label'),
+          { col: 4, value: null, style: 'percentInput' },
+          text(UNIT, 'raises the message rate in every period with DataHub 2.0 - Message Uplift at Yes, as the Configurator does', 'note'),
+        ]),
+    ...(retentionRow === undefined
+      ? []
+      : [
+          row(8, [
+            text(LABEL, 'DataHub 2.0 uplift per further 12 months', 'label'),
+            { col: 4, value: null, style: 'percentInput' as const },
+            text(UNIT, 'added to the uplift above for every 12 months of Extended Data Retention, as the Configurator does', 'note'),
+          ]),
+        ]),
+    row(HYPERSCALER_ROW, [
       text(LABEL, 'Hyperscaler', 'label'),
       text(4, HYPERSCALER_LABEL[scenario.settings.hyperscaler ?? 'cumulocity'], 'label'),
       text(UNIT, 'decides which VPN Services price applies, as in the Configurator', 'note'),
     ]),
-    row(9, [
+    row(COMMITMENT_ROW, [
       text(LABEL, 'CTC commitment, whole term', 'label'),
       {
         col: TOTAL,
@@ -547,7 +576,7 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
         'note',
       ),
     ]),
-    row(10, [
+    row(COMMITMENT_NOTE_ROW, [
       text(
         LABEL,
         'A commit-to-consume contract is signed on that one number. Discounts, approval thresholds, minimum commitments and currency conversion stay in the Sales Configurator -- this sheet is a working total, not an approved quote.',
@@ -559,7 +588,7 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
     // note about the file. Omitted entirely when nobody wrote one -- an empty
     // labelled row is worse than no row.
     ...(scenario.notes.trim()
-      ? [row(11, [text(LABEL, 'About this estimate', 'label'), text(UNIT, scenario.notes.trim(), 'note')])]
+      ? [row(NOTES_ROW, [text(LABEL, 'About this estimate', 'label'), text(UNIT, scenario.notes.trim(), 'note')])]
       : []),
     row(MONTHS_ROW, [
       text(LABEL, 'Months in period', 'label'),
@@ -630,40 +659,41 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
         cached: 0,
       });
     } else {
-      const quantities = periods.map((period) =>
-        item.key === 'ods'
+      const quantities = periods.map((period) => {
+        if (item.key === 'ods') {
           // One month in whole GiB, stated or the fullest month's: the term
           // column multiplies it by the months like every other line.
-          ? (quotes.find((q) => q.index === period.index)?.storageGiBPerMonth ?? 0)
-          : commercialQuantity(scenario.periods.find((p) => p.index === period.index), item.key),
-      );
-
+          return quotes.find((q) => q.index === period.index)?.storageGiBPerMonth ?? 0;
+        }
+        return lineValue(periodOf(period.index), item);
+      });
       for (const [i, period] of periods.entries()) {
-        // A yes/no reads as a word, the way the Configurator sheet printed it
-        // before this sheet had to carry the value itself.
-        const chosen = item.source === 'choice'
-          ? commercialBool(scenario.periods.find((p) => p.index === period.index), item.key)
-          : false;
+        // A yes/no reads as a word, the way the Configurator prints it.
+        const value = quantities[i];
         cells.push({
           col: periodCol(period.index),
-          value: item.source === 'choice' ? (chosen ? 'Yes' : 'No') : (quantities[i] ?? 0),
-          style: item.source === 'choice' ? 'default' : 'number',
+          value: typeof value === 'boolean' ? (value ? 'Yes' : 'No') : (value ?? 0),
+          style: typeof value === 'boolean' ? 'default' : 'number',
         });
       }
 
-      if (item.source === 'choice') {
-        // A yes/no is not a quantity. The Configurator applies it to the message
-        // rate rather than charging for it, so there is nothing to multiply --
-        // and multiplying "Yes" by a month count would put #VALUE! in the total.
-        cells.push(text(TOTAL, `applied to the message rate through the uplift in ${UPLIFT_CELL.replace(/\$/g, '')}`, 'note'));
+      if (item.appliedToMessages) {
+        // Not a quantity anybody pays for. The Configurator applies it to the
+        // message rate instead, so there is nothing to multiply -- and
+        // multiplying "Yes" by a month count would put #VALUE! in the total.
+        const through = item.key === 'dataHubRetention'
+          ? RETENTION_UPLIFT_CELL
+          : UPLIFT_CELL;
+        cells.push(text(TOTAL, `applied to the message rate through the uplift in ${through.replace(/\$/g, '')}`, 'note'));
       } else {
+        const numbers = quantities.map((q) => (typeof q === 'number' ? q : 0));
         cells.push({
           col: TERM,
           value: null,
           style: 'number',
           formula: overTerm(r, (cell) => cell),
           cached: Number(
-            quantities
+            numbers
               .reduce((sum, q, i) => sum + q * (commitment.months[i] ?? 0), 0)
               .toFixed(2),
           ),
@@ -685,7 +715,7 @@ function quoteSheet(scenario: Scenario, result: ScenarioResult): Sheet {
   // The Configurator's Total (Monthly) and Total (Period), H48 and H49, one
   // column per period. They are the same lines as the total column cut the
   // other way, so they add up to the commitment below; a test holds them to it.
-  const summed = itemRows.filter(({ item }) => item.key !== 'messages' && item.source !== 'choice');
+  const summed = itemRows.filter(({ item }) => item.key !== 'messages' && !item.appliedToMessages);
   rows.push(
     row(monthlyRow, [
       text(LABEL, 'Total per month', 'label'),

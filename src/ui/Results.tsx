@@ -9,6 +9,7 @@
 
 import {
   DEFAULT_RETENTION_DAYS,
+  dataHubOf,
   type Finding,
   type MonthResult,
   type PeriodResult,
@@ -241,7 +242,7 @@ export function Findings({ findings }: { findings: Finding[] }) {
  * stopped filling up, and a period whose peak lands in its last month is a
  * period that will be quoted higher next time.
  */
-export function Storage({ result }: { result: ScenarioResult }) {
+export function Storage({ scenario, result }: { scenario: Scenario; result: ScenarioResult }) {
   const t = useT();
   const peak = result.peakStorage;
   // The quote is anchored on the first period, which is what the Configurator's
@@ -249,6 +250,8 @@ export function Storage({ result }: { result: ScenarioResult }) {
   const first = result.storageByPeriod[0];
   if (!peak || !first || !first.peak || peak.retained <= 0) return null;
   const firstPeak = first.peak;
+  // DataHub 2.0 as the period the figure is for states it.
+  const dataHub = dataHubOf(scenario.periods.find((p) => p.index === first.periodIndex));
   const partial = peak.daysCovered < peak.retentionDays;
   const mixed = peak.retentionDaysShortest !== peak.retentionDays;
   // What share of the retained volume is not measurement values: event, alarm
@@ -313,7 +316,13 @@ export function Storage({ result }: { result: ScenarioResult }) {
                 facts. */}
             <span>{t('storage.stat.dataHub', { index: n(first.periodIndex) })}</span>
             <b>{gibRange(firstPeak.dataHubLowGiB, firstPeak.dataHubHighGiB)}</b>
-            <small>{t('storage.stat.dataHub.sub')}</small>
+            <small>
+              {/* With DataHub 2.0 on, the figure covers its own retention
+                  rather than the hot window, so it says which. */}
+              {dataHub.enabled
+                ? t('storage.stat.dataHub.subKept', { months: n(dataHub.retentionMonths) })
+                : t('storage.stat.dataHub.sub')}
+            </small>
           </div>
         </div>
 

@@ -12,15 +12,16 @@
 import {
   COUNTER_KEYS,
   COUNTER_LABELS,
-  LINE_ITEMS,
+  lineItemsOf,
+  lineValue,
   storageGiBPerMonthForPeriod,
+  type LineItem,
   type PeriodResult,
   type Scenario,
   type ScenarioResult,
 } from '../../../lib/engine/index.js';
 import { useState } from 'preact/hooks';
 
-import { commercialBool, commercialNumber } from '../store.js';
 import { CopyButton } from '../parts.js';
 import { monthYear, n, nf1 } from '../format.js';
 import { Rich, useT } from '../i18n.js';
@@ -50,13 +51,12 @@ type Origin = 'calculated' | 'estimated' | 'stated' | 'none';
  * test, not zero in the one being looked at -- a row that is 0 in period 1 and
  * 3 in period 2 is in use.
  */
-function isUnused(scenario: Scenario, item: (typeof LINE_ITEMS)[number]): boolean {
+function isUnused(scenario: Scenario, item: LineItem): boolean {
   if (item.source === 'calculated' || item.source === 'estimated') return false;
-  return scenario.periods.every((period) =>
-    item.source === 'choice'
-      ? !commercialBool(period, item.key)
-      : commercialNumber(period, item.key) === 0,
-  );
+  return scenario.periods.every((period) => {
+    const value = lineValue(period, item);
+    return value === false || value === 0;
+  });
 }
 
 /** The length the customer gave this period, for the column header. */
@@ -77,15 +77,11 @@ function valueFor(
   }
   if (!period) return { text: '—', origin: 'none' };
 
-  const item = LINE_ITEMS.find((i) => i.key === key);
-  if (item?.source === 'choice') {
-    return {
-      text: commercialBool(period, key) ? t('deployment.yes') : t('deployment.no'),
-      origin: 'stated',
-    };
+  const item = lineItemsOf(scenario).find((i) => i.key === key);
+  const value = item ? lineValue(period, item) : 0;
+  if (typeof value === 'boolean') {
+    return { text: value ? t('deployment.yes') : t('deployment.no'), origin: 'stated' };
   }
-
-  const value = commercialNumber(period, key);
   if (value > 0) return { text: n(value), origin: 'stated' };
 
   if (item?.source === 'estimated' && key === 'ods') {
@@ -99,10 +95,11 @@ function valueFor(
 
 export function Handoff({ scenario, result }: Props) {
   const t = useT();
-  // Collapsed by default: on a typical estimate 13 of the 15 asked line items
+  // Collapsed by default: on a typical estimate most of the asked line items
   // are dashes, and they bury the two that are not.
   const [showUnused, setShowUnused] = useState(false);
-  const unused = LINE_ITEMS.filter((item) => isUnused(scenario, item));
+  const items = lineItemsOf(scenario);
+  const unused = items.filter((item) => isUnused(scenario, item));
   // A counter is zero across every period, so it has nothing to transfer. The
   // nine are still one contiguous paste block -- which is why these collapse
   // rather than disappear, and why the Counters button below copies all nine
@@ -118,7 +115,7 @@ export function Handoff({ scenario, result }: Props) {
     const lines: string[] = [
       `${period?.months ?? ''}\t${t('handoff.lengthLabel', { index: periodResult.index })}`,
     ];
-    for (const item of LINE_ITEMS) {
+    for (const item of items) {
       // Messages is a formula in the workbook, not a value to paste.
       if (item.key === 'messages') continue;
       const { text } = valueFor(t, scenario, result, periodResult, item.key);
@@ -183,7 +180,7 @@ export function Handoff({ scenario, result }: Props) {
               })}
             </tr>
 
-            {LINE_ITEMS.filter((item) => showUnused || !isUnused(scenario, item)).map((item) => (
+            {items.filter((item) => showUnused || !isUnused(scenario, item)).map((item) => (
               <>
                 <tr key={item.key} class={item.key === 'messages' ? 'total' : ''}>
                   <td>

@@ -1,10 +1,9 @@
 /**
  * Light or dark, or whatever the operating system is doing.
  *
- * The Web SDK build has no equivalent and should not grow one: it takes its
- * theme from the Cumulocity shell, the same way it takes its language, and a
- * second switch inside the page would fight the one in the user's profile.
- * This build draws its own frame, so the choice is its own to offer.
+ * The app draws its own frame, so the choice is its own to offer. A port into
+ * the Cumulocity shell should not carry it: there the theme is the user's
+ * profile's, and a second switch inside the page would fight it.
  *
  * Three states rather than two. A plain toggle has to start somewhere, and
  * whichever way it starts is wrong for half the people who open it; "system"

@@ -10,7 +10,14 @@
 import { render } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 
-import { computeScenario, type Scenario } from '../../lib/engine/index.js';
+import {
+  CONFIGURATORS,
+  CONFIGURATOR_VERSIONS,
+  computeScenario,
+  layoutOf,
+  type ConfiguratorVersion,
+  type Scenario,
+} from '../../lib/engine/index.js';
 import type { Locale } from '../../lib/i18n/index.js';
 import { blankScenario, conceptSection9Scenario } from '../../lib/presets/index.js';
 import {
@@ -22,6 +29,7 @@ import {
   newScenarioId,
   normalise,
   saveScenario,
+  setConfigurator,
 } from './store.js';
 import { useExpert } from './expert.js';
 import { useTheme, type Theme } from './theme.js';
@@ -54,8 +62,7 @@ export function App() {
 function Wizard({ locale, onLocale }: { locale: Locale; onLocale: (next: Locale) => void }) {
   const t = useT();
   // The library, and which of it is open. One estimate per customer, kept side
-  // by side rather than overwritten -- the Web SDK build lists them in the
-  // shell's navigator, and this build draws its own rail beside the page.
+  // by side rather than overwritten, in a rail beside the page.
   const [openId, setOpenId] = useState<string>(() => {
     migrate();
     const recent = mostRecent(listScenarios());
@@ -114,9 +121,8 @@ function Wizard({ locale, onLocale }: { locale: Locale; onLocale: (next: Locale)
     <>
       <div class="topbar">
         <div class="topbar-inner">
-          {/* Who this is from, then what it is. The Web SDK build gets both
-              from the Cumulocity shell it runs inside; this build draws its own
-              frame, so without them it is a nameless green form. The envelope
+          {/* Who this is from, then what it is. The app draws its own frame,
+              so without them it is a nameless green form. The envelope
               glyph that used to sit here is the favicon now -- a wordmark at
               16 px is a smudge, and a tab wants a glyph. */}
           <div class="logo">
@@ -165,8 +171,7 @@ function Wizard({ locale, onLocale }: { locale: Locale; onLocale: (next: Locale)
           </label>
 
           {/* Every verb that acts on the scenario, in one group and on every
-              step -- which is where the Web SDK build has always had them, and
-              where the wizard's own bottom bar is the wrong home: it is for
+              step. The wizard's own bottom bar is the wrong home: it is for
               moving between steps, and it put Load example and Reset on step
               one only, so from step two on there was no way to start over.
 
@@ -190,8 +195,7 @@ function Wizard({ locale, onLocale }: { locale: Locale; onLocale: (next: Locale)
           {/* Import and export belong with the other scenario-level verbs, and
               on every step. They used to sit in the bottom bar of the last step
               only, which meant a scenario could not be loaded without first
-              walking to the end of a wizard you were trying to skip -- and the
-              Web SDK build has had them in its action bar all along. */}
+              walking to the end of a wizard you were trying to skip. */}
           <button onClick={() => setScenario(conceptSection9Scenario())} class="ghost">
             {t('nav.loadExample')}
           </button>
@@ -214,6 +218,27 @@ function Wizard({ locale, onLocale }: { locale: Locale; onLocale: (next: Locale)
               both render `label.locale > select` are exactly what an unkeyed
               diff is worst at telling apart. Cheap insurance, not a fix for
               anything observed. */}
+          {/* The Sales Configurator edition the quote is laid out for. Up here
+              rather than on the Contract step because it decides the shape of
+              everything that ends in the workbook -- rows, names, add-ons --
+              and somebody re-opening an older quote looks for it first. Same
+              quiet shape as the theme and language beside it. */}
+          <label key="configurator" class="locale" title={t('deployment.configurator.hint')}>
+            <span class="sr">{t('deployment.configurator')}</span>
+            <select
+              value={layoutOf(scenario).version}
+              onChange={(e) =>
+                setScenario(
+                  setConfigurator(scenario, (e.target as HTMLSelectElement).value as ConfiguratorVersion),
+                )
+              }
+            >
+              {CONFIGURATOR_VERSIONS.map((v) => (
+                <option key={v} value={v}>{t(CONFIGURATORS[v].nameKey)}</option>
+              ))}
+            </select>
+          </label>
+
           <label key="theme" class="locale" title={t('app.theme')}>
             <span class="sr">{t('app.theme')}</span>
             <select
@@ -246,9 +271,7 @@ function Wizard({ locale, onLocale }: { locale: Locale; onLocale: (next: Locale)
         </div>
       </div>
 
-      {/* The library as a rail, the way the Web SDK build lists it in the
-          shell's navigator. This build has no navigator, so it grows one: a
-          scenario you can see is a scenario you switch to, where a collapsed
+      {/* The library as a rail: a scenario you can see is a scenario you switch to, where a collapsed
           <select> made you open it first to remember what was in there. */}
       <div class="page">
         <nav class="library-rail" aria-label={t('library.label')}>

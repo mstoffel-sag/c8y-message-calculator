@@ -808,8 +808,7 @@ label.locale select:hover { color: var(--ink); }
 .dg-legend i.key.shared { background: var(--accent-soft); border: 1.5px solid var(--brand); }
 .dg-legend i.key.solo { background: var(--panel-2); border: 1.5px solid var(--line); }
 
-/* The scenario rail: this build's answer to the shell's navigator, which it
-   does not have. Quiet by design -- it is navigation, not a figure, and the
+/* The scenario rail: the library, beside the page. Quiet by design -- it is navigation, not a figure, and the
    top bar's job is the running total. It only earns its width once there is
    more than one scenario, so a single-scenario session looks as it always did. */
 .library-rail {
@@ -849,3 +848,7 @@ label.locale select:hover { color: var(--ink); }
   .library-tab { width: auto; max-width: 220px; border-radius: 16px; }
   .shell { align-self: stretch; }
 }
+
+/* The DataHub 2.0 switch, as a field beside the number inputs: the same
+   height as the boxes next to it, so the row lines up on its baseline. */
+label.field > .check { text-transform: none; letter-spacing: normal; font-weight: normal; font-size: inherit; display: flex; align-items: center; gap: 6px; min-height: 34px; white-space: nowrap; }

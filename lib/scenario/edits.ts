@@ -1,19 +1,21 @@
 /**
  * Immutable edits to a Scenario.
  *
- * These live in lib/ rather than beside a component because two apps perform
- * them: the standalone wizard in src/ui and the Web SDK wizard in src/c8y.
- * Every function here takes a Scenario and returns a new one, touching no
- * storage and no framework, so a store in either app is the same three lines --
- * hold the scenario, call one of these, keep what comes back.
+ * These live in lib/ rather than beside a component so they can be tested
+ * without one. Every function here takes a Scenario and returns a new one,
+ * touching no storage and no framework, so the store is three lines -- hold
+ * the scenario, call one of these, keep what comes back.
  *
  * Persistence is deliberately *not* here. lib/ may not see browser storage, and
- * where a scenario is kept is the one thing the two apps genuinely disagree
- * about: a key in the browser, or a managed object in the tenant.
+ * where a scenario is kept may change: a key in the browser today, perhaps a
+ * managed object in the tenant one day.
  */
 
 import {
   CADENCE_FOR_KIND,
+  CONFIGURATOR_VERSIONS,
+  DATAHUB_INCLUDED_MONTHS,
+  DATAHUB_MAX_MONTHS,
   SCENARIO_FORMAT,
   HYPERSCALERS,
   SECONDS_PER_DAY,
@@ -23,6 +25,7 @@ import {
   type DurationUnit,
   type Cadence,
   type Commercial,
+  type ConfiguratorVersion,
   type Hyperscaler,
   type MachineType,
   type Metric,
@@ -518,6 +521,42 @@ function migratedCommercial(raw: unknown, months: unknown, format: unknown): Com
   return commercial;
 }
 
+/**
+ * DataHub 2.0 per period, from a save made before it was asked per period.
+ *
+ * Two earlier shapes. A format 2 save said DataHub Standard yes or no per
+ * period; each period at yes becomes DataHub 2.0 on in that period, with the
+ * included twelve months -- dropping it would quote the contract without an
+ * uplift somebody chose, and under-quoting is the failure this tool cannot
+ * have. The old answer stays in the periods, so the earlier Configurator
+ * edition still shows it. A build in between kept one setting for the whole
+ * contract (`settings.dataHub`); it is copied into every period and dropped.
+ *
+ * Only for a save from before format 3: in a current one, DataHub Standard at
+ * yes is the earlier edition's own row and says nothing about DataHub 2.0.
+ */
+function migrateDataHub(
+  rawSetting: unknown,
+  periods: { commercial: Commercial }[],
+  format: unknown,
+): void {
+  const setting = rawSetting as { enabled?: unknown; retentionMonths?: unknown } | undefined;
+  if (setting && typeof setting === 'object' && typeof setting.enabled === 'boolean') {
+    if (!setting.enabled) return;
+    const months = typeof setting.retentionMonths === 'number' ? setting.retentionMonths : DATAHUB_INCLUDED_MONTHS;
+    const extended = Math.min(Math.max(Math.round(months), DATAHUB_INCLUDED_MONTHS), DATAHUB_MAX_MONTHS) - DATAHUB_INCLUDED_MONTHS;
+    for (const p of periods) {
+      p.commercial['dataHubUplift'] = true;
+      if (extended > 0) p.commercial['dataHubRetention'] = extended;
+    }
+    return;
+  }
+  if (typeof format === 'number' && format >= 3) return;
+  for (const p of periods) {
+    if (p.commercial['dataHubStandard'] === true) p.commercial['dataHubUplift'] = true;
+  }
+}
+
 export function normalise(input: unknown): Scenario {
   const raw = (input ?? {}) as Partial<Scenario>;
   const fallback = blankScenario();
@@ -539,6 +578,7 @@ export function normalise(input: unknown): Scenario {
   // Optional, so a save from before it existed is already valid; anything that
   // is not one of the three is dropped rather than carried into the workbook.
   if (!(HYPERSCALERS as readonly unknown[]).includes(settings.hyperscaler)) delete settings.hyperscaler;
+  if (!(CONFIGURATOR_VERSIONS as readonly unknown[]).includes(settings.configurator)) delete settings.configurator;
 
   const periods = (Array.isArray(raw.periods) && raw.periods.length > 0 ? raw.periods : fallback.periods)
     .map((period, i) => ({
@@ -547,6 +587,9 @@ export function normalise(input: unknown): Scenario {
       machineCountOverrides: period?.machineCountOverrides ?? {},
       commercial: migratedCommercial(period?.commercial, period?.months, raw.format),
     }));
+
+  migrateDataHub(rawSettings.dataHub, periods, raw.format);
+  delete (settings as { dataHub?: unknown }).dataHub;
 
   const machineTypes = (Array.isArray(raw.machineTypes) ? raw.machineTypes : []).map((mt) => ({
     id: mt?.id ?? nextId('mt'),
@@ -684,6 +727,11 @@ export function setCommercial(
 /** The Configurator's hyperscaler. A setting rather than a period's line: it holds for the whole quote. */
 export function setHyperscaler(scenario: Scenario, hyperscaler: Hyperscaler): Scenario {
   return { ...scenario, settings: { ...scenario.settings, hyperscaler } };
+}
+
+/** The Sales Configurator edition the quote is laid out for. */
+export function setConfigurator(scenario: Scenario, configurator: ConfiguratorVersion): Scenario {
+  return { ...scenario, settings: { ...scenario.settings, configurator } };
 }
 
 /** Most quotes repeat the same deployment in every period. */

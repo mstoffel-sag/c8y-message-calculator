@@ -33,7 +33,7 @@ import type { T } from '../i18n/index.js';
 export const PER_SERIES = '\u0000per-series';
 const WITH = '\u0000with:';
 
-/** One entry in the dropdown. Shaped for both apps' Choice control. */
+/** One entry in the dropdown. */
 export interface TypeChoice {
   value: string;
   label: string;
